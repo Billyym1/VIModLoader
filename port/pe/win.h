@@ -82,6 +82,8 @@ const Table* ini_table();
 const Table* map_table();
 const Table* hash_table();
 const Table* absent_table();
+const Table* env_table();
+const Table* outside_table();
 const Table* crt_table();
 const Table* misc_table();
 const Table* text_table();

@@ -8,6 +8,7 @@
 #include "vectored.h"
 #include "vise_core.h"
 #include "win.h"
+#include "win_crt.h"
 #include "win_gdi.h"
 #include "win_sound.h"
 
@@ -145,6 +146,15 @@ uint32_t GetModuleFileNameW(void* handle, wchar_t* out, uint32_t cap) {
     out[n] = 0;
     set_error(path[n] ? kErrTooSmall : kErrNone);
     return path[n] ? cap : n;
+}
+uint32_t GetModuleFileNameA(void* handle, char* out, uint32_t cap) {
+    static wchar_t wide[kPathMax];
+    const uint32_t room = cap < kPathMax ? cap : static_cast<uint32_t>(kPathMax), n = GetModuleFileNameW(handle, wide, room);
+    for (uint32_t i = 0; i < room && n; i++) {
+        out[i] = static_cast<char>(wide[i]);
+        if (!wide[i]) break;
+    }
+    return n;
 }
 
 struct Snapshot : Object { int next; };
@@ -347,7 +357,7 @@ const Row kRows[] = {
 #define ROW_MS(f) {#f, reinterpret_cast<void*>(&f)}
     ROW_MS(GetModuleHandleA), ROW_MS(GetModuleHandleW), ROW_MS(GetModuleHandleExA), ROW_MS(GetModuleHandleExW),
     ROW_MS(LoadLibraryA), ROW_MS(LoadLibraryW), ROW_MS(LoadLibraryExW), ROW_MS(LoadLibraryExA), VP_ROW(FreeLibrary), VP_ROW(DisableThreadLibraryCalls),
-    VP_ROW(GetProcAddress), VP_ROW(GetModuleFileNameW), VP_ROW(CreateToolhelp32Snapshot), ROW_MS(Module32FirstW),
+    VP_ROW(GetProcAddress), VP_ROW(GetModuleFileNameW), VP_ROW(GetModuleFileNameA), VP_ROW(CreateToolhelp32Snapshot), ROW_MS(Module32FirstW),
     ROW_MS(Module32NextW), VP_ROW(ReadProcessMemory), VP_ROW(WriteProcessMemory), VP_ROW(VirtualQuery), VP_ROW(NtQueryVirtualMemory),
     VP_ROW(K32QueryWorkingSetEx), VP_ROW_AS("QueryWorkingSetEx", K32QueryWorkingSetEx),
 };
@@ -401,7 +411,7 @@ void* each_windows(Fn fn) {
     static const Table* const kTables[] = {sync_table(), file_table(), module_table(), kernel_table(),
                                            except_table(), vectored_table(), crt_table(), misc_table(), text_table(),
                                            window_table(), input_table(), gdi_table(), gdiplus_table(), gdiplus_text_table(),
-                                           path_table(), shell_table(), stdio_table(), locale_table(), ini_table(), map_table(), hash_table(), sound_table(), xaudio_table(), absent_table()};
+                                           path_table(), shell_table(), stdio_table(), crt_text_table(), crt_file_table(), crt_time_table(), locale_table(), ini_table(), map_table(), hash_table(), sound_table(), xaudio_table(), env_table(), outside_table(), absent_table()};
     for (const Table* t : kTables)
         if (void* const found = fn(*t)) return found;
     return nullptr;
