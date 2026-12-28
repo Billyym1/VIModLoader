@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Runs PC mods for GTA VI on PS5, <b>as they are</b>.<br>
-<a href="release/VImodloader-beta-0.33.elf">Download beta 0.33</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
+<a href="release/VImodloader-beta-0.33.elf">Download beta 0.33</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml">Send your log</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
 
 **The goal of this project is to run every PC mod for GTA VI on PS5**, using the original `.asi` and `.dll` files, without rewriting or recompiling them. We are not there yet: this is a beta, and not all mods work. The ones we support today are [listed below](#supported-mods).
 
@@ -166,6 +166,7 @@ VIModLoader is free and will stay free. If you enjoy it and want to help, you ca
 
 ## Something went wrong
 
+- **«This version of the game is not supported»** on 14.42: some people get it even with 01.003.001. The game opens normally, without mods. We are looking into it and need logs from those consoles: [send yours here](https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml).
 - Read `/data/GTAVI-MODS/VIModLoader.log`, and attach it when you report a problem, with your firmware, game version and mods. The log is still in Spanish.
 - To find the mod at fault, turn off all but one.
 - What mods save is in `/data/viceport/saves`.

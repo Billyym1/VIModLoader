@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
-<a href="release/VImodloader-beta-0.33.elf">Descargar la beta 0.33</a> · <a href="#botones">Botones</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
+<a href="release/VImodloader-beta-0.33.elf">Descargar la beta 0.33</a> · <a href="#botones">Botones</a> · <a href="https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
@@ -166,6 +166,7 @@ VIModLoader es gratis y lo seguirá siendo. Si te gusta y quieres ayudar, puedes
 
 ## Si algo falla
 
+- **«This version of the game is not supported»** en la 14.42: a algunas personas les sale incluso con la 01.003.001. El juego se abre normal, sin mods. Lo estamos mirando y necesitamos registros de esas consolas: [envía el tuyo aquí](https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml).
 - Mira `/data/GTAVI-MODS/VIModLoader.log` y adjúntalo al avisar de un problema, con tu firmware, la versión del juego y los mods.
 - Para saber qué mod es, apaga todos menos uno.
 - Para cambiar de cargador, **reinicia antes la consola**.
