@@ -51,7 +51,7 @@ A PC mod comes as a zip made for Windows. **The PS5 does not need all of it.** D
 
 Pick your mod: [Kerosene](#kerosene) · [Homestead](#homestead) · [Fight Club VI](#fight-club-vi) · [VISE](#vise) · [SuperGTA](#supergta) · [VI Emotes](#vi-emotes) · [Real Vehicles Pack](#real-vehicles-pack) · [Any other mod](#any-other-mod)
 
-The version in each title is the one we tested. Newer ones may work too, but their files can be arranged differently.
+Under each title is the version we tested. Newer ones may work too, but their files can be arranged differently.
 
 #### Kerosene
 
