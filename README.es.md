@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
-<a href="release/VImodloader-beta-0.33.elf">Descargar la beta 0.33</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
+<a href="release/VImodloader-beta-0.33.elf">Descargar la beta 0.33</a> · <a href="#botones">Botones</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
@@ -32,7 +32,7 @@ Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
    nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.33.elf
    ```
 4. **Espera al aviso** «Mods ready. You can open the game now.» si usas modelos de vehículos. Se preparan una sola vez: 534 modelos tardan unos 70 segundos.
-5. **Abre el juego.** Un aviso dice qué mods han entrado.
+5. **Abre el juego.** Un aviso dice qué mods han entrado. Para abrir cada uno, mira los [botones](#botones).
 
 Al enviar el cargador se abre la página de los mods en el navegador de la consola. Ahí se encienden, apagan, instalan y borran, con el juego cerrado.
 
@@ -78,6 +78,77 @@ Probados en una consola real con los archivos originales. **No se incluye ningú
 **VISE** (`vise-luau.asi`) va en la misma carpeta. Lo necesitan los mods hechos con guiones Luau, y el cargador avisa si falta.
 
 **Cualquier otro mod** puede funcionar, funcionar a medias o cerrar el juego. Si pruebas uno, [cuéntanos cómo ha ido](#tu-opinión-importa).
+
+## Botones
+
+Cómo se abre cada mod admitido con el mando de PS5, ya en la partida y con el control del personaje. Son los botones que traen los mods: si los cambias en sus ajustes, valen los tuyos.
+
+| Mod | Cómo se abre |
+|---|---|
+| **Kerosene** | **R1 + cruceta izquierda** |
+| **Homestead** | Mantén **L3 + R3** uno o dos segundos, a pie. También **panel táctil + Options**, o su fila en los Ajustes del menú de pausa |
+| **SuperGTA** | **R1 + cruceta arriba**. La primera vez, su menú se abre solo |
+| **VI Emotes** | Mantén **cruceta izquierda**, a pie |
+| **Fight Club VI** | Sin botón. A partir de las 22:00 del juego, ve a uno de sus tres sitios del mapa y habla con Abel, en la entrada |
+| **Real Vehicles Pack** | Sin botón. Sus modelos sustituyen a los vehículos del juego |
+
+L3 y R3 son apretar los sticks.
+
+**Kerosene**
+
+| Acción | Botones |
+|---|---|
+| Moverse, elegir, volver | cruceta, ✕, ○ |
+| Noclip | panel táctil + L2 |
+| Spooner | panel táctil + ○ |
+
+**Homestead**
+
+| Acción | Botones |
+|---|---|
+| Mover el puntero | desliza un dedo por el panel táctil |
+| Clic, desplazarse | aprieta el panel, desliza dos dedos |
+| Editar tu casa | mantén L3 + R3 dentro de una casa tuya |
+
+**SuperGTA** (elige antes **Powers** en su menú)
+
+| Acción | Botones |
+|---|---|
+| Despegar o aterrizar | R1 + L1 |
+| Subir, bajar | R2, L2 |
+| Más rápido | R1 + L3, otra vez para más velocidad |
+| Salir disparado | mantén R1 + ✕ |
+| Golpear o lanzar | R1 + □ |
+| Agarrar o soltar | R1 + △ |
+| Rayos de los ojos | mantén R1 + R2 |
+
+Se cambian en su menú, en **Controller**, y ahí se pone botón a lo que no lo tiene. La sección **Keys** es para teclado de PC.
+
+**VI Emotes** (con cruceta izquierda mantenida)
+
+| Acción | Botones |
+|---|---|
+| Elegir un baile | stick derecho, y suelta la cruceta |
+| Cambiar de página | L1, R1 |
+| Que baile la gente de alrededor, o que pare | △ |
+| Cerrar sin bailar | ○ |
+| Pararlo todo | □ |
+
+Al caminar también se paran casi todos los bailes.
+
+### Mods pensados para teclado
+
+Si un mod pide una tecla que el mando no tiene, **mantén apretado el panel táctil y pulsa el botón**:
+
+| Tecla | Panel + | Tecla | Panel + | Tecla | Panel + |
+|---|---|---|---|---|---|
+| F1 | cruceta arriba | F6 | ○ | F11 | L2 |
+| F2 | cruceta derecha | F7 | ✕ | F12 | R2 |
+| F3 | cruceta abajo | F8 | □ | Insert | L3 |
+| F4 | cruceta izquierda | F9 | L1 | Home | R3 |
+| F5 | △ | F10 | R1 | H | Options |
+
+Las demás teclas cogen solas un botón libre, y un aviso dice cuál, por ejemplo «K = Touch+R3». Los atajos con Ctrl, Alt o Mayús aún no funcionan.
 
 ## Tu opinión importa
 

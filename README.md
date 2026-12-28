@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Runs PC mods for GTA VI on PS5, <b>as they are</b>.<br>
-<a href="release/VImodloader-beta-0.33.elf">Download beta 0.33</a> · <a href="README.es.md">Español</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
+<a href="release/VImodloader-beta-0.33.elf">Download beta 0.33</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
 
 **The goal of this project is to run every PC mod for GTA VI on PS5**, using the original `.asi` and `.dll` files, without rewriting or recompiling them. We are not there yet: this is a beta, and not all mods work. The ones we support today are [listed below](#supported-mods).
 
@@ -32,7 +32,7 @@ With any other game version the game opens without mods. Other firmwares have no
    nc -w 5 YOUR_PS5_IP 9021 < VImodloader-beta-0.33.elf
    ```
 4. **Wait for the notice** «Mods ready. You can open the game now.» if you use vehicle models. They are converted once: 534 models take about 70 seconds.
-5. **Open the game.** A notice lists the mods that are in.
+5. **Open the game.** A notice lists the mods that are in. To open each one, see [buttons](#buttons).
 
 The mods page opens in the console's browser when you send the loader. There you can turn mods on and off, install them and remove them, with the game closed.
 
@@ -78,6 +78,77 @@ Tested on a real console with the original files. **No mod is included**: get ea
 **VISE** (`vise-luau.asi`) goes in the same folder. Mods written as Luau scripts need it, and the loader tells you if it is missing.
 
 **Any other mod** may work, work in part, or crash the game. Nothing in the loader is written for one particular mod, so what we fix for one helps the rest. If you try one, [tell us how it went](#your-feedback-matters).
+
+## Buttons
+
+How to open each supported mod with the PS5 controller, once you are in the game and in control of your character. These are the mods' default buttons: if you changed them in a mod's settings, yours apply.
+
+| Mod | How to open it |
+|---|---|
+| **Kerosene** | **R1 + D-pad left** |
+| **Homestead** | Hold **L3 + R3** for a second or two, on foot. Also **touchpad + Options**, or its row in the pause menu's Settings |
+| **SuperGTA** | **R1 + D-pad up**. The first time, its menu opens by itself |
+| **VI Emotes** | Hold **D-pad left**, on foot |
+| **Fight Club VI** | No button. After 10 PM in the game, go to one of its three places on the map and talk to Abel out front |
+| **Real Vehicles Pack** | No button. Its models replace the game's vehicles |
+
+L3 and R3 mean pressing the sticks in.
+
+**Kerosene**
+
+| Action | Buttons |
+|---|---|
+| Move, select, back | D-pad, ✕, ○ |
+| Noclip | touchpad + L2 |
+| Spooner | touchpad + ○ |
+
+**Homestead**
+
+| Action | Buttons |
+|---|---|
+| Move the pointer | slide a finger on the touchpad |
+| Click, scroll | press the touchpad, slide two fingers |
+| Edit your home | hold L3 + R3 inside a home you own |
+
+**SuperGTA** (choose **Powers** in its menu first)
+
+| Action | Buttons |
+|---|---|
+| Take off or land | R1 + L1 |
+| Fly up, fly down | R2, L2 |
+| Faster | R1 + L3, again for more speed |
+| Launch | hold R1 + ✕ |
+| Punch or throw | R1 + □ |
+| Grab or let go | R1 + △ |
+| Heat vision | hold R1 + R2 |
+
+You can change them, and add the ones that have no button, in its menu under **Controller**. The **Keys** section is for a PC keyboard.
+
+**VI Emotes** (while you hold D-pad left)
+
+| Action | Buttons |
+|---|---|
+| Pick an emote | right stick, then let go of D-pad left |
+| Change page | L1, R1 |
+| People nearby join in, or stop | △ |
+| Close without dancing | ○ |
+| Stop everything | □ |
+
+Walking also ends most emotes.
+
+### Mods made for a keyboard
+
+If a mod asks for a key that the controller does not have, **press and hold the touchpad, then press the button**:
+
+| Key | Touchpad + | Key | Touchpad + | Key | Touchpad + |
+|---|---|---|---|---|---|
+| F1 | D-pad up | F6 | ○ | F11 | L2 |
+| F2 | D-pad right | F7 | ✕ | F12 | R2 |
+| F3 | D-pad down | F8 | □ | Insert | L3 |
+| F4 | D-pad left | F9 | L1 | Home | R3 |
+| F5 | △ | F10 | R1 | H | Options |
+
+Other keys get a free button by themselves, and a notice tells you which one, for example «K = Touch+R3». Shortcuts with Ctrl, Alt or Shift do not work yet.
 
 ## Your feedback matters
 
