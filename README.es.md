@@ -57,10 +57,10 @@ Debajo de cada título está la versión que hemos probado. Las más nuevas tamb
 
 *Probado: 0.14.5-alpha.* Descarga `Kerosene-<versión>-victory-darner.zip` de [su página](https://github.com/ACDevkit/Kerosene/releases). El `.asi` no se descarga suelto: está dentro del zip, en la carpeta `mods`.
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `mods/Kerosene.asi` | `/data/GTAVI-MODS/Kerosene.asi` |
-| `mods/Kerosene/` | `/data/GTAVI-MODS/Kerosene/` |
+| `mods/Kerosene.asi` | `Kerosene.asi` |
+| `mods/Kerosene/` | `Kerosene/` |
 | `install.bat`, `licenses/` … | *no hace falta* |
 
 Si el menú se abre pero arriba no sale el logo de Kerosene, te has dejado la carpeta `Kerosene`.
@@ -69,10 +69,10 @@ Si el menú se abre pero arriba no sale el logo de Kerosene, te has dejado la ca
 
 *Probado: 0.3.1.* Descarga `Homestead-<versión>.zip` de [su página](https://git.gtahub.st/seven/homestead/releases). No el que dice `pengvin`, ni el instalador.
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `homestead.dll` | `/data/GTAVI-MODS/homestead.dll` |
-| `Homestead/` | `/data/GTAVI-MODS/Homestead/` |
+| `homestead.dll` | `homestead.dll` |
+| `Homestead/` | `Homestead/` |
 
 La carpeta tiene más de 3.000 archivos pequeños, así que por FTP tarda un rato. Espera a que termine.
 
@@ -80,10 +80,10 @@ La carpeta tiene más de 3.000 archivos pequeños, así que por FTP tarda un rat
 
 *Probado: 0.3.13-beta.* Descarga el zip de [su página](https://github.com/eyedeuh/Fight-Club-VI/releases).
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `fight_club.dll` | `/data/GTAVI-MODS/fight_club.dll` |
-| `FightClub/` | `/data/GTAVI-MODS/FightClub/` |
+| `fight_club.dll` | `fight_club.dll` |
+| `FightClub/` | `FightClub/` |
 
 En la página de VIModLoader, la carpeta `FightClub` sale aparte y dice «There is nothing here VIModLoader can use». Es normal: déjala ahí, el mod la necesita.
 
@@ -91,9 +91,9 @@ En la página de VIModLoader, la carpeta `FightClub` sale aparte y dice «There 
 
 *Probado: 1.1.0.* Por sí solo no hace nada: **lo necesitan SuperGTA y VI Emotes.** Descarga `VISE-Runner-Bundle-<versión>-windows-x64.zip` de [su página](https://github.com/letilav0/VISE/releases). Solo necesitas **un archivo**. Las carpetas `VISE` y `plugins` las creas tú en la consola:
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `plugins/vise-luau.asi` | `/data/GTAVI-MODS/VISE/plugins/vise-luau.asi` |
+| `plugins/vise-luau.asi` | `VISE/plugins/vise-luau.asi` |
 | todo lo demás | *no hace falta* |
 
 Con ponerlo una vez basta, aunque uses los dos mods.
@@ -102,30 +102,30 @@ Con ponerlo una vez basta, aunque uses los dos mods.
 
 *Probado: 1.2.11. Necesita [VISE](#vise).* Descarga el zip que dice `without-VISE` de [su página](https://github.com/iDannyMZ/SuperGTA/releases). Crea en la consola una carpeta llamada `SuperGTA` y mete dentro las dos carpetas, enteras:
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `mods/` | `/data/GTAVI-MODS/SuperGTA/mods/` |
-| `packages/` | `/data/GTAVI-MODS/SuperGTA/packages/` |
+| `mods/` | `SuperGTA/mods/` |
+| `packages/` | `SuperGTA/packages/` |
 | `INSTALL.cmd`, `setup/` … | *no hace falta* |
 
 #### VI Emotes
 
 *Probado: 1.2.1. Necesita [VISE](#vise).* Descárgalo de [su página](https://github.com/skicarver522/VI-Emotes/releases). Crea en la consola una carpeta llamada `VI-Emotes` y mete dentro las dos carpetas, enteras:
 
-| Dentro del zip | En la consola |
+| Dentro del zip | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `plugins/` | `/data/GTAVI-MODS/VI-Emotes/plugins/` |
-| `scripts/` | `/data/GTAVI-MODS/VI-Emotes/scripts/` |
+| `plugins/` | `VI-Emotes/plugins/` |
+| `scripts/` | `VI-Emotes/scripts/` |
 
 #### Real Vehicles Pack
 
 *Probado: 1.0.0-wip.* Este es distinto: **copia los archivos tal como los descargas.** No unas las dos partes ni descomprimas el zip. Descarga estos tres de [su página](https://github.com/Politohh/gta6-real-vehicles-pack/releases) (3,7 GB) y ponlos en una carpeta para ellos solos:
 
-| Lo que descargas | En la consola |
+| Lo que descargas | Dentro de `/data/GTAVI-MODS` |
 |---|---|
-| `levels.o6tail.part1` | `/data/GTAVI-MODS/Real Vehicles Pack/levels.o6tail.part1` |
-| `levels.o6tail.part2` | `/data/GTAVI-MODS/Real Vehicles Pack/levels.o6tail.part2` |
-| `pack-extras.zip` | `/data/GTAVI-MODS/Real Vehicles Pack/pack-extras.zip` |
+| `levels.o6tail.part1` | `Real Vehicles Pack/levels.o6tail.part1` |
+| `levels.o6tail.part2` | `Real Vehicles Pack/levels.o6tail.part2` |
+| `pack-extras.zip` | `Real Vehicles Pack/pack-extras.zip` |
 
 Con el juego cerrado, el cargador convierte los vehículos una sola vez y enseña cómo va. Espera al aviso «Mods ready. You can open the game now.»
 
