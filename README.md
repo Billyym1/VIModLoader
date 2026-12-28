@@ -40,27 +40,147 @@ The loader also adds a **VIModLoader shortcut** to that page in the console's Me
 
 ### Which files to copy
 
-A PC mod usually comes as a zip that also has a Windows installer, licences and guides. You do not need those, and you do not need to run the installer. **Extract the zip on your computer, look inside for the `.asi` or `.dll`, and copy it together with the folder of the same name next to it**, if there is one.
+A PC mod comes as a zip made for Windows. **The PS5 does not need all of it.** Do this with every mod:
 
-**Example: Kerosene.** There is no separate download for the `.asi`. It is inside the zip, in the `mods` folder:
+1. **Extract the zip on your computer.** Do not copy the zip to the console (the only exception is the [Real Vehicles Pack](#real-vehicles-pack)).
+2. **Ignore the installers:** `install.bat`, `INSTALL.cmd`, `.exe` and `.ps1` files, and `ViceHook.dll` or `xinput1_4.dll`. They are for PC, and VIModLoader already does that job.
+3. **Copy the mod's files to `/data/GTAVI-MODS`**, by FTP or with a USB drive. Below you have exactly which ones.
+
+> [!IMPORTANT]
+> **Most mods are a file and a folder with the same name.** Copy both, side by side. With only the `.asi` or `.dll`, the mod may open but without its pictures, texts or data.
+
+Pick your mod: [Kerosene](#kerosene) · [Homestead](#homestead) · [Fight Club VI](#fight-club-vi) · [VISE](#vise) · [SuperGTA](#supergta) · [VI Emotes](#vi-emotes) · [Real Vehicles Pack](#real-vehicles-pack) · [Any other mod](#any-other-mod)
+
+The version in each title is the one we tested. Newer ones may work too, but their files can be arranged differently.
+
+#### Kerosene
+
+*Tested: 0.14.5-alpha.* Download `Kerosene-<version>-victory-darner.zip` from [its releases](https://github.com/ACDevkit/Kerosene/releases). There is no separate download for the `.asi`: it is inside the zip, in the `mods` folder.
 
 ```
-Kerosene-….zip
-  install.bat, INSTALL.txt, licenses/ …    not needed
-  mods/
-    Kerosene.asi                           copy this
-    Kerosene/                              and this
+Inside the zip                      On the console
+
+install.bat, licenses/ …            (not needed)
+mods/
+  Kerosene.asi            ───►      /data/GTAVI-MODS/Kerosene.asi
+  Kerosene/               ───►      /data/GTAVI-MODS/Kerosene/
 ```
 
-On the console it ends up like this:
+If the menu opens but the Kerosene logo at the top is missing, you forgot the `Kerosene` folder.
+
+#### Homestead
+
+*Tested: 0.3.1.* Download `Homestead-<version>.zip` from [its releases](https://git.gtahub.st/seven/homestead/releases). Not the one that says `pengvin`, and not the installer.
+
+```
+Inside the zip                      On the console
+
+homestead.dll             ───►      /data/GTAVI-MODS/homestead.dll
+Homestead/                ───►      /data/GTAVI-MODS/Homestead/
+```
+
+The folder has more than 3,000 small files, so FTP takes a while. Wait until it finishes.
+
+#### Fight Club VI
+
+*Tested: 0.3.13-beta.* Download the zip from [its releases](https://github.com/eyedeuh/Fight-Club-VI/releases).
+
+```
+Inside the zip                      On the console
+
+fight_club.dll            ───►      /data/GTAVI-MODS/fight_club.dll
+FightClub/                ───►      /data/GTAVI-MODS/FightClub/
+```
+
+On the VIModLoader page, the `FightClub` folder appears separately and says «There is nothing here VIModLoader can use». That is normal: leave it there, the mod needs it.
+
+#### VISE
+
+*Tested: 1.1.0.* It does nothing on its own: **SuperGTA and VI Emotes need it.** Download `VISE-Runner-Bundle-<version>-windows-x64.zip` from [its releases](https://github.com/letilav0/VISE/releases). You only need **one file** from it. Create the folders `VISE` and `plugins` on the console yourself:
+
+```
+Inside the zip                      On the console
+
+plugins/
+  vise-luau.asi           ───►      /data/GTAVI-MODS/VISE/plugins/vise-luau.asi
+everything else                     (not needed)
+```
+
+You only need it once, even if you use both mods.
+
+#### SuperGTA
+
+*Tested: 1.2.11. Needs [VISE](#vise).* Download the zip that says `without-VISE` from [its releases](https://github.com/iDannyMZ/SuperGTA/releases). Create a folder called `SuperGTA` on the console and put the two folders inside, whole:
+
+```
+Inside the zip                      On the console
+
+INSTALL.cmd, setup/ …               (not needed)
+mods/                     ───►      /data/GTAVI-MODS/SuperGTA/mods/
+packages/                 ───►      /data/GTAVI-MODS/SuperGTA/packages/
+```
+
+#### VI Emotes
+
+*Tested: 1.2.1. Needs [VISE](#vise).* Download it from [its releases](https://github.com/skicarver522/VI-Emotes/releases). Create a folder called `VI-Emotes` on the console and put the two folders inside, whole:
+
+```
+Inside the zip                      On the console
+
+plugins/                  ───►      /data/GTAVI-MODS/VI-Emotes/plugins/
+scripts/                  ───►      /data/GTAVI-MODS/VI-Emotes/scripts/
+```
+
+#### Real Vehicles Pack
+
+*Tested: 1.0.0-wip.* This one is different: **copy the files just as you download them.** Do not join the two parts and do not extract the zip. Download these three from [its releases](https://github.com/Politohh/gta6-real-vehicles-pack/releases) (3.7 GB) and put them in a folder of their own:
+
+```
+Downloads                           On the console
+
+levels.o6tail.part1       ───►      /data/GTAVI-MODS/Real Vehicles Pack/levels.o6tail.part1
+levels.o6tail.part2       ───►      /data/GTAVI-MODS/Real Vehicles Pack/levels.o6tail.part2
+pack-extras.zip           ───►      /data/GTAVI-MODS/Real Vehicles Pack/pack-extras.zip
+```
+
+With the game closed, the loader converts the vehicles once and shows the progress. Wait for «Mods ready. You can open the game now.»
+
+#### Any other mod
+
+Extract it and look for the `.asi` or `.dll` file with the mod's name:
+
+- **There is a folder with the same name next to it:** copy both to `/data/GTAVI-MODS`, like Kerosene.
+- **It has `plugins`, `scripts` or `packages` folders:** create a folder with the mod's name and put them inside, whole, like SuperGTA. It probably needs [VISE](#vise) too.
+- **It only has an installer**, with no `.asi` or `.dll` inside: look for a manual download on the mod's page.
+
+#### How it looks with everything
 
 ```
 /data/GTAVI-MODS/
   Kerosene.asi
   Kerosene/
+  homestead.dll
+  Homestead/
+  fight_club.dll
+  FightClub/
+  VISE/
+    plugins/
+      vise-luau.asi
+  SuperGTA/
+    mods/
+    packages/
+  VI-Emotes/
+    plugins/
+    scripts/
+  Real Vehicles Pack/
+    levels.o6tail.part1
+    levels.o6tail.part2
+    pack-extras.zip
 ```
 
-**Mods with a `plugins`, `scripts` or `packages` folder** (VISE, SuperGTA, VI Emotes) are the exception: they need those folders together. Give each mod its own folder and copy everything into it, for example `/data/GTAVI-MODS/SuperGTA/` with `mods/` and `packages/` inside.
+You do not need them all. **Start with one**, check that it works, and then add the next.
+
+**To check it:** open the VIModLoader page. Each mod you copied should be in the list, with its button on **On**. If the button says **Off**, press it once. If a mod is missing from the list, its files are in the wrong place.
 
 ## Supported mods
 
@@ -75,7 +195,7 @@ Tested on a real console with the original files. **No mod is included**: get ea
 | **VI Emotes** (needs VISE) | emotes, alone and in a group | |
 | **Real Vehicles Pack** | its 534 models | some models have faults they also have on PC |
 
-**VISE** (`vise-luau.asi`) goes in the same folder. Mods written as Luau scripts need it, and the loader tells you if it is missing.
+**VISE** is needed by mods written as Luau scripts, and the loader tells you if it is missing. See [where to put it](#vise).
 
 **Any other mod** may work, work in part, or crash the game. Nothing in the loader is written for one particular mod, so what we fix for one helps the rest. If you try one, [tell us how it went](#your-feedback-matters).
 
