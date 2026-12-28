@@ -834,7 +834,12 @@ static int install(int pid) {
     }
     if (mode == VP_MODE_LOOK) { look(pid); return GIVE_UP; }
 #ifdef MODS_FOLDER
-    if (!read_mods(pid)) { notice("VIModLoader: no mods in " MODS_HOME); return GIVE_UP; }
+    if (!read_mods(pid)) {
+        const int off = mods_any(MODS_OFF);
+        printf("no hay mods puestos%s\n", off ? ", pero si apagados" : "");
+        notice(off ? "VIModLoader: your mods are turned off.\nClose the game and turn them on in VIModLoader." : "VIModLoader: no mods in " MODS_HOME);
+        return GIVE_UP;
+    }
 #endif
     tell_time("carpeta leida");
     size_t len = 0;
@@ -906,32 +911,29 @@ enum { GAME_WAIT, GAME_KNOWN, GAME_STRANGE };
 static int game_hidden(int pid) {
     const uint64_t base = (uint64_t)kernel_dynlib_mapbase_addr(pid, 0);
     uint8_t code[GAME_MARK_SIZE];
-    const int read = base && !mem_read(pid, base, code, sizeof code), hidden = read && all_zero(code, sizeof code);
-    printf("el juego empieza en 0x%llx%s\n", (unsigned long long)base, hidden ? " y su codigo no se deja leer" : read ? "" : " y no se ha podido mirar su codigo");
+    const int read = base && !mem_read(pid, base, code, sizeof code), hidden = only_runs(pid, base) || (read && all_zero(code, sizeof code));
+    printf("el juego empieza en 0x%llx%s\n", (unsigned long long)base, hidden ? " y su codigo esta protegido" : read ? "" : " y no se ha podido mirar su codigo");
     return hidden;
-}
-static int only_runs(int pid, uint64_t at) {
-    int level = 0;
-    intptr_t where = 0;
-    return page_entry(pid, at, &level, &where) && g_page_marks & PTE_RUN_ONLY;
 }
 static const struct GameVersion* hidden_game(int pid, int forced) {
     static int seen_pid;
     static uint64_t since;
-    const struct GameVersion* const g = game_by_data(pid, (uint64_t)kernel_dynlib_mapbase_addr(pid, 0), forced);
+    const uint64_t base = (uint64_t)kernel_dynlib_mapbase_addr(pid, 0);
+    const struct GameVersion* const g = game_by_data(pid, base, forced);
     if (!g) return since = 0, g;
     if (seen_pid != pid || !since) seen_pid = pid, since = now_ms();
-    return forced || only_runs(pid, g->ped) || now_ms() - since >= HIDDEN_MS ? g : 0;
+    return forced || only_runs(pid, base) || only_runs(pid, g->ped) || now_ms() - since >= HIDDEN_MS ? g : 0;
 }
 static int g_hidden;
 static int know_game(int pid) {
     const int forced = mode_wants_data(read_mode());
     g_only_data = 0, g_ours_count = 0, g_shift = 0;
     g_game = forced ? 0 : game_version(pid);
+    if (g_game && code_locked(pid, g_game, 0)) g_game = 0;
     if (!g_game && (g_game = hidden_game(pid, forced))) g_only_data = 1;
     if (g_game) {
         printf("version del juego: %s\n", g_game->name);
-        if (g_only_data) printf("%s: entro solo por los datos. El juego empieza en 0x%llx\n", forced ? "me lo piden" : "su codigo esta oculto", (unsigned long long)(GAME_HOME + g_shift));
+        if (g_only_data) printf("%s: entro solo por los datos. El juego empieza en 0x%llx\n", forced ? "me lo piden" : "su codigo esta protegido", (unsigned long long)(GAME_HOME + g_shift));
         return GAME_KNOWN;
     }
     if (now_ms() - g_born < KNOW_MS) return GAME_WAIT;

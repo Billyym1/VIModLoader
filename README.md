@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Runs PC mods for GTA VI on PS5, <b>as they are</b>.<br>
-<a href="release/VImodloader-beta-0.33.elf">Download beta 0.33</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml">Send your log</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
+<a href="release/VImodloader-beta-0.34.elf">Download beta 0.34</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="../../issues/new?template=log.yml">Send your log</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
 
 **The goal of this project is to run every PC mod for GTA VI on PS5**, using the original `.asi` and `.dll` files, without rewriting or recompiling them. We are not there yet: this is a beta, and not all mods work. The ones we support today are [listed below](#supported-mods).
 
@@ -11,6 +11,12 @@
 > - The console can shut down (kernel panic), mostly when you send the loader. It has started again normally every time so far, but you do this at your own risk.
 > - Single player only. Do not go online with mods.
 
+## What's new in beta 0.34
+
+**Fixes «This version of the game is not supported»**, the error beta 0.33 gave on some consoles with firmware **14.40** and **14.42**, with game versions **01.002.001** and **01.003.001**. If you got it, update.
+
+Also new: clearer **Turn on** / **Turn off** buttons on the mods page, and a notice when your mods are turned off.
+
 ## What you need
 
 - A jailbroken PS5 with an ELF loader listening on port 9021.
@@ -18,8 +24,10 @@
 
 | Game version | Firmware | Status |
 |---|---|---|
-| 01.003.001 | 14.42 | beta 0.33 was tested here, with the store copy |
-| 01.002.001 | 13.42 | worked with earlier versions; 0.33 has not been tried on this console yet |
+| 01.003.001 | 14.42 | our main console, tested up to beta 0.33 |
+| 01.003.001 | 14.40 | a user got Kerosene running |
+| 01.002.001 | 14.42 | a user reports that beta 0.34 works |
+| 01.002.001 | 13.42 | worked with earlier versions; not tried since 0.33 |
 
 With any other game version the game opens without mods. Other firmwares have not been tried.
 
@@ -27,9 +35,9 @@ With any other game version the game opens without mods. Other firmwares have no
 
 1. **Close the game** and restart the console if another version of the loader is running.
 2. **Copy your mods** to `/data/GTAVI-MODS`, or to a `GTAVI-MODS` folder at the root of a USB drive. Copy the mod itself, not the zip or the whole download: see [which files to copy](#which-files-to-copy).
-3. **Send [`VImodloader-beta-0.33.elf`](release/VImodloader-beta-0.33.elf)** to port 9021, with your payload sender or from a computer:
+3. **Send [`VImodloader-beta-0.34.elf`](release/VImodloader-beta-0.34.elf)** to port 9021, with your payload sender or from a computer:
    ```sh
-   nc -w 5 YOUR_PS5_IP 9021 < VImodloader-beta-0.33.elf
+   nc -w 5 YOUR_PS5_IP 9021 < VImodloader-beta-0.34.elf
    ```
 4. **Wait for the notice** «Mods ready. You can open the game now.» if you use vehicle models. They are converted once: 534 models take about 70 seconds.
 5. **Open the game.** A notice lists the mods that are in. To open each one, see [buttons](#buttons).
@@ -164,7 +172,7 @@ Extract it and look for the `.asi` or `.dll` file with the mod's name:
 
 You do not need them all. **Start with one**, check that it works, and then add the next.
 
-**To check it:** open the VIModLoader page. Each mod you copied should be in the list, with its button on **On**. If the button says **Off**, press it once. If a mod is missing from the list, its files are in the wrong place.
+**To check it:** open the VIModLoader page. Each mod you copied should be in the list, and under its name it should say **On**. If it says **Off**, press **Turn on**. If a mod is missing from the list, its files are in the wrong place.
 
 ## Supported mods
 
@@ -270,7 +278,7 @@ VIModLoader is free and will stay free. If you enjoy it and want to help, you ca
 
 ## Something went wrong
 
-- **«This version of the game is not supported»** on 14.42: some people get it even with 01.003.001. The game opens normally, without mods. We are looking into it and need logs from those consoles: [send yours here](https://github.com/flashierpeak/VIModLoader/issues/new?template=log.yml).
+- **«This version of the game is not supported»** on 14.40 or 14.42: this was a fault in beta 0.33. Use 0.34 or newer. If you still get it, [send us your log](../../issues/new?template=log.yml).
 - Read `/data/GTAVI-MODS/VIModLoader.log`, and attach it when you report a problem, with your firmware, game version and mods. The log is still in Spanish.
 - To find the mod at fault, turn off all but one.
 - What mods save is in `/data/viceport/saves`.

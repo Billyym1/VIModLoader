@@ -1,6 +1,7 @@
-#define VIMODLOADER "beta 0.33"
+#define VIMODLOADER "beta 0.34"
 #define MODS_FOLDER "GTAVI-MODS"
 #define MODS_HOME "/data/" MODS_FOLDER
+#define MODS_OFF MODS_HOME "-apagados"
 #define SAY_PATH MODS_HOME "/VIModLoader.log"
 #define SAVES_DIR "/data/viceport/saves"
 #define MODE_PATH "/data/vp_mode"

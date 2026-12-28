@@ -82,6 +82,12 @@ static uint64_t page_entry(int pid, uint64_t at, int* level, intptr_t* where) {
     return 0;
 }
 
+static int only_runs(int pid, uint64_t at) {
+    int level = 0;
+    intptr_t where = 0;
+    return page_entry(pid, at, &level, &where) && g_page_marks & PTE_RUN_ONLY;
+}
+
 static uint64_t frame_of(int pid, uint64_t at) {
     int level = 0;
     intptr_t where = 0;
@@ -100,8 +106,8 @@ static int is_ours(uint64_t page) {
 static int page_forbidden(int pid, uint64_t page) {
     int level = 0;
     intptr_t where = 0;
-    if (!g_only_data) return 0;
     const uint64_t e = page_entry(pid, page, &level, &where);
+    if (!g_only_data && !(g_page_marks & PTE_RUN_ONLY)) return 0;
     const int runs = !(g_page_marks & PTE_NO_RUN), written = (e & PTE_WRITE) != 0;
     if (e && e & PTE_USER && !(g_page_marks & PTE_RUN_ONLY) && (!runs || written || is_ours(page))) return 0;
     printf("pagina 0x%llx: %s, no la toco (0x%016llx, nivel %d)\n", (unsigned long long)page, !e ? "no esta" : e & PTE_USER ? "es codigo" : "es del sistema", (unsigned long long)e, level);

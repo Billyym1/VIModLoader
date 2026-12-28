@@ -97,6 +97,19 @@ static void mods_note(struct ModSet* s, const char* path, const char* name, cons
 static int is_folder(const char* path) { struct stat st; return !stat(path, &st) && S_ISDIR(st.st_mode); }
 static int is_root_name(const char* s) { return !strcasecmp(s, "mods") || !strcasecmp(s, "plugins") || !strcasecmp(s, "scripts") || !strcasecmp(s, "packages"); }
 
+static int mods_any(const char* folder) {
+    char inner[1100];
+    DIR* const d = opendir(folder);
+    int any = 0;
+    for (const struct dirent* e; d && !any && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(inner, sizeof inner, "%s/%s", folder, e->d_name);
+        any = strcasecmp(e->d_name, "mods") || mods_any(inner);
+    }
+    if (d) closedir(d);
+    return any;
+}
+
 static int by_name(const void* a, const void* b) { return strcmp(*(char* const*)a, *(char* const*)b); }
 
 static char** folder_names(const char* path, int* count) {

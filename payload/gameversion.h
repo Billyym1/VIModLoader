@@ -57,6 +57,9 @@ static int data_marks_seen(int pid, const struct GameVersion* g, uint64_t shift)
     return n;
 }
 static int data_is(int pid, const struct GameVersion* g, uint64_t shift) { return data_marks_seen(pid, g, shift) == GAME_MARKS; }
+static int code_locked(int pid, const struct GameVersion* g, uint64_t shift) {
+    return only_runs(pid, GAME_HOME + shift) || only_runs(pid, g->ped + shift) || only_runs(pid, g->marks[0].at + shift);
+}
 static int code_hidden(int pid, const struct GameVersion* g, uint64_t shift) {
     uint8_t now[GAME_MARK_SIZE];
     for (size_t i = 0; i < GAME_MARKS; i++) {
@@ -84,7 +87,7 @@ static const struct GameVersion* game_by_data(int pid, uint64_t base, int forced
     const uint64_t shift = base - GAME_HOME;
     if (base < GAME_HOME || base >= GAME_LIMIT || base % GAME_PAGE) return 0;
     for (size_t i = 0; i < GAMES; i++) {
-        if (loaded_end(&kGames[i]) + shift > GAME_LIMIT || !data_is(pid, &kGames[i], shift) || (!forced && !code_hidden(pid, &kGames[i], shift))) continue;
+        if (loaded_end(&kGames[i]) + shift > GAME_LIMIT || !data_is(pid, &kGames[i], shift) || (!forced && !code_locked(pid, &kGames[i], shift) && !code_hidden(pid, &kGames[i], shift))) continue;
         if (found) return 0;
         found = &kGames[i];
     }
