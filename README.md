@@ -8,7 +8,7 @@
 > [!WARNING]
 > **This is a beta. Expect graphical issues, bugs and crashes.**
 > - The game can close without warning. **Save first**, and keep a backup of your saves.
-> - The console can shut down (kernel panic), mostly when you send the loader. It has started again normally every time so far, but you do this at your own risk.
+> - The console can shut down (kernel panic).
 > - Single player only. Do not go online with mods.
 
 ## What's new in beta 0.35
