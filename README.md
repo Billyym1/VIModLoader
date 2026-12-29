@@ -337,4 +337,8 @@ The result is in `out/consola/vimodloader/`. If LLVM is not where Homebrew puts 
 
 ## Licence
 
+Copyright (C) 2026 [flashierpeak](https://github.com/flashierpeak), author of VIModLoader. The original repository is <https://github.com/flashierpeak/VIModLoader>.
+
+You can use, change and share it under the GPL-3.0. If you share your own version, the licence asks you to keep the copyright notices, say what you changed and share its source code under the same licence. Please also link to the original repository.
+
 GPL-3.0: see [LICENSE](LICENSE). What comes from others is in [THIRD-PARTY.md](THIRD-PARTY.md). No game files are included. Not affiliated with Rockstar Games, Take-Two or Sony.
