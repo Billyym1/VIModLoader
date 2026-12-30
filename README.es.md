@@ -33,7 +33,7 @@ Además:
 
 **Gracias** a [rigid94](https://github.com/rigid94) (turnos perdidos, garajes, memoria, compilar el código) y [HOTFIXEZ](https://github.com/HOTFIXEZ) (sonidos, turnos), cuyas propuestas forman parte de esta versión, a [StackOwOFlow](https://github.com/StackOwOFlow) por GTAmari, y a todos los que habéis mandado un registro.
 
-De la beta 0.35: funciona con Homestead 0.5.3 y junto a [OpenLeonidaMenu](#con-openleonidamenu), mods en Lua hechos para ViceHook, la versión de cada mod en la página de los mods y el botón **Reset**.
+De la beta 0.35: funciona con Homestead 0.5.3, mods en Lua hechos para ViceHook, la versión de cada mod en la página de los mods y el botón **Reset**.
 
 ## Qué hace falta
 
@@ -64,19 +64,8 @@ Al enviar el cargador se abre la página de los mods en el navegador de la conso
 
 El cargador también pone un **acceso a esa página, VIModLoader,** en el apartado Multimedia de la consola. Puede tardar unos segundos en salir, y solo se abre con el cargador en marcha: no lo arranca. Si lo borras, vuelve la próxima vez que envíes el cargador.
 
-### Con OpenLeonidaMenu
-
-Es otro cargador, así que se envía aparte. En firmware 14.xx **él necesita kstuff; VIModLoader, no.** Con el juego cerrado:
-
-1. Carga **kstuff** y **espera unos segundos** a que termine de cargar. Nosotros usamos [kstuff-ng-p2k 1.06.2](https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.2) (`v1.06-p2k.2`).
-2. Envía **VIModLoader**.
-3. Envía **OpenLeonidaMenu**.
-4. **Abre el juego antes de 5 minutos** y entra en el modo historia. Pasado ese tiempo, OpenLeonidaMenu deja de esperar: envíalo otra vez.
-
-OpenLeonidaMenu también termina cuando cierras el juego: **envíalo de nuevo cada vez que lo abras.** VIModLoader se queda y entra solo.
-
 > [!WARNING]
-> Con el kstuff-NG 1.06 original, nuestra consola se apagó dos veces al abrir el juego, una de ellas sin nuestro cargador en marcha. Con la versión p2k de arriba no ha pasado hasta ahora, pero la hemos probado pocas veces. Guarda antes.
+> VIModLoader no necesita kstuff. Si lo cargas para otra cosa: con el kstuff-NG 1.06 original, nuestra consola se apagó dos veces al abrir el juego, una de ellas sin nuestro cargador en marcha. Con [kstuff-ng-p2k 1.06.2](https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.2) no ha pasado hasta ahora, pero la hemos probado pocas veces. Guarda antes.
 
 ### Qué archivos copiar
 

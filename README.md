@@ -33,7 +33,7 @@ Also new:
 
 **Thank you** to [rigid94](https://github.com/rigid94) (lost turns, garages, memory, building from source) and [HOTFIXEZ](https://github.com/HOTFIXEZ) (sounds, turns), whose pull requests are part of this version, to [StackOwOFlow](https://github.com/StackOwOFlow) for GTAmari, and to everyone who sent a log.
 
-From beta 0.35: works with Homestead 0.5.3 and together with [OpenLeonidaMenu](#with-openleonidamenu), Lua mods made for ViceHook, the version of each mod on the mods page, and the **Reset** button.
+From beta 0.35: works with Homestead 0.5.3, Lua mods made for ViceHook, the version of each mod on the mods page, and the **Reset** button.
 
 ## What you need
 
@@ -64,19 +64,8 @@ The mods page opens in the console's browser when you send the loader. There you
 
 The loader also adds a **VIModLoader shortcut** to that page in the console's Media section. It can take a few seconds to show up, and it only opens while the loader is running: it does not start it. If you delete it, the loader puts it back the next time you send it.
 
-### With OpenLeonidaMenu
-
-It is a separate loader, so you send it too, as its own payload. On firmware 14.xx **it needs kstuff; VIModLoader does not.** With the game closed:
-
-1. Load **kstuff** and **wait a few seconds** until it has finished loading. We use [kstuff-ng-p2k 1.06.2](https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.2) (`v1.06-p2k.2`).
-2. Send **VIModLoader**.
-3. Send **OpenLeonidaMenu**.
-4. **Open the game within 5 minutes** and enter story mode. OpenLeonidaMenu stops waiting after that: if it does, send it again.
-
-OpenLeonidaMenu also ends when you close the game: **send it again each time you reopen it.** VIModLoader stays and gets in by itself.
-
 > [!WARNING]
-> With the original kstuff-NG 1.06, our console shut down twice when opening the game, once without our loader even running. With the p2k version above it has not happened so far, but we have only tried it a few times. Save first.
+> VIModLoader does not need kstuff. If you load it for something else: with the original kstuff-NG 1.06, our console shut down twice when opening the game, once without our loader even running. With [kstuff-ng-p2k 1.06.2](https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.2) it has not happened so far, but we have only tried it a few times. Save first.
 
 ### Which files to copy
 
