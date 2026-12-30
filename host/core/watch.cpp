@@ -67,6 +67,12 @@ bool watch_add_inner(uint64_t id, InnerWatcher w) {
     return false;
 }
 
+int watch_free() {
+    int n = 0;
+    for (const Watched& w : g_watched) n += w.id == 0;
+    return n;
+}
+
 static WatchState replace(uint64_t fn, uint64_t replacement, uint32_t native) {
     int slot = -1;
     for (int i = kWatchSlots - 1; fn && i >= 0; i--) {

@@ -60,7 +60,7 @@ void new_keys() {
         keyask_name(vk, name, sizeof name);
         snprintf(line, sizeof line, "[teclas] un mod usa %s: %s", name, pckey(i).shown);
         logLine(line);
-        if (keyask_moves(vk)) continue;
+        if (keyask_moves(vk) || keyask_quiet(vk)) continue;
         snprintf(line, sizeof line, "%s = %s", name, pckey(i).shown);
         ui::notify(line);
     }

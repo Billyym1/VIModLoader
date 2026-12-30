@@ -21,6 +21,7 @@ void world_install(const WorldGame& game);
 struct WorldRef { uint64_t a, b; };
 constexpr uint32_t kNobody = 0;
 uint64_t world_object(const WorldRef& who, uint32_t what);
+uint64_t world_thing(const WorldRef& who);
 uint32_t world_entity(const WorldRef& who);
 uint32_t world_vehicle(const WorldRef& who);
 

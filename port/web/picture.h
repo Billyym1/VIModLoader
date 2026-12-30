@@ -27,6 +27,7 @@ void pictures_drop();
 
 bool picture_size(const std::string& file, int* w, int* h);
 uint32_t* picture_decode(const std::string& file, int* w, int* h, void (*rest)());
+void picture_shrink(const uint32_t* px, int w, int h, uint32_t* out, int side);
 
 bool inflate(const void* from, size_t n, void* to, size_t size);
 

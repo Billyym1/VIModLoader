@@ -1,6 +1,8 @@
+#include "../../host/core/phone.h"
 #include "../../host/ui/decor.h"
 #include "../../host/ui/pad.h"
 #include "vicehook.h"
+#include "native_watch.h"
 
 extern "C" {
 int nativeExists(uint64_t id);
@@ -32,7 +34,7 @@ struct PadBit { uint32_t theirs, ours; };
 constexpr PadBit kPadBits[] = {{0x1, kPadUp}, {0x2, kPadDown}, {0x4, kPadLeft}, {0x8, kPadRight}, {0x20, kPadPanel}, {0x40, kPadL3}, {0x80, kPadR3},
                                {0x100, kPadL1}, {0x200, kPadR1}, {0x1000, kPadCross}, {0x2000, kPadCircle}, {0x4000, kPadSquare},
                                {0x8000, kPadTriangle}, {0x10000, kPadL2}, {0x20000, kPadR2}};
-int hold_pad(void*, const char*, uint32_t mask) {
+int hide_known(uint32_t mask) {
     uint32_t known = kStart | kSticks, hide = 0;
     for (const PadBit& b : kPadBits) known |= b.theirs, hide |= mask & b.theirs ? b.ours : 0;
     if (mask & ~known) return 0;
@@ -41,6 +43,7 @@ int hold_pad(void*, const char*, uint32_t mask) {
     if (hide) host_hide_pad(hide);
     return hide != 0;
 }
+int hold_pad(void*, const char*, uint32_t mask) { return hide_known(mask); }
 
 float text_height(const char* s, float size, int) { return s && *s && size > 0.f && number(size) ? size * 4.f / 3.f : 0.f; }
 
@@ -154,7 +157,8 @@ void cards_frame() {
     if (newest && ::gameInView()) draw_card(*newest);
 }
 
-int no_badge(uint32_t, int) { return 0; }
+int app_badge(uint32_t id, int count) { return phone_app_badge(id, count > 0); }
+
 int no_call(void*) { return -1; }
 int pause_save(uint32_t ms, const char*) { return tick_thread() && !ms; }
 int none_refused() { return 0; }
@@ -167,7 +171,7 @@ int plugin_on(const char*) { return 0; }
 int mod_aside(const char*, char* why, int cap) { return give_text("", why, cap), 0; }
 
 bool can(const char* name) {
-    for (const char* no : {"phoneAppBadge", "phoneCall", "holdPauseSave", "pauseSavesRefused", "savesState", "savesInfo", "savesList", "savesBackup", "savesRestore", "savesCancel"})
+    for (const char* no : {"phoneCall", "holdPauseSave", "pauseSavesRefused", "savesState", "savesInfo", "savesList", "savesBackup", "savesRestore", "savesCancel"})
         if (!strcmp(name, no)) return false;
     return true;
 }
@@ -175,15 +179,18 @@ void every_frame() {
     g_frame_at = host_ms();
     if (g_asked) look();
     cards_frame();
+    native_watch_frame();
 }
 const Row kRows[] = {
     VP_ROW_MS("keyIsDown", key_is_down), VP_ROW_AS("holdGamePad", hold_pad), VP_ROW_AS("getTextHeight", text_height), VP_ROW_AS("gameState", game_state),
     VP_ROW_AS("hudTextCard", card), VP_ROW_AS("hudTextCardStatus", card_status), VP_ROW_AS("hudTextCardOpened", card_opened), VP_ROW_AS("hudTextCardClear", card_clear),
-    VP_ROW_AS("phoneAppBadge", no_badge), VP_ROW_AS("phoneCall", no_call), VP_ROW_AS("holdPauseSave", pause_save), VP_ROW_AS("pauseSavesRefused", none_refused),
+    VP_ROW_AS("phoneAppBadge", app_badge), VP_ROW_AS("phoneCall", no_call), VP_ROW_AS("holdPauseSave", pause_save), VP_ROW_AS("pauseSavesRefused", none_refused),
     VP_ROW_AS("savesState", saves_state), VP_ROW_AS("savesInfo", saves_info), VP_ROW_AS("savesList", saves_list), VP_ROW_AS("savesBackup", saves_no),
     VP_ROW_AS("savesRestore", saves_restore), VP_ROW_AS("savesCancel", saves_no), VP_ROW_AS("turnPluginOn", plugin_on), VP_ROW_AS("getModAside", mod_aside),
 };
 }
+
+void hide_pad(uint32_t mask) { hide_known(mask); }
 
 const Family kStateFamily = {table_of(kRows), &can, &every_frame};
 

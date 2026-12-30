@@ -13,6 +13,10 @@ bool font_sync(TexLookup lookup, uint64_t dict, uint32_t tex);
 bool font_ready();
 uint8_t* font_pixels();
 uint8_t font_alpha(int glyph, int x, int y);
+int font_advance(int glyph);
+bool font_drawn(int glyph);
+bool font_is_more(int glyph);
+void font_cell(int glyph, int* w, int* h);
 int font_glyph_at(float u, float v);
 
 struct Glyph {

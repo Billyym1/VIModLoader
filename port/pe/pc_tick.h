@@ -17,6 +17,7 @@ void pc_tick_install(uint64_t image);
 uint64_t pc_tick_call(PcCall which);
 void pc_tick_watch();
 void pc_tick_frame();
+void pc_tick_busy(const void* who, int by);
 bool pc_tick_opens(uint64_t at, uint64_t n);
 void* pc_spare_take(uint64_t wanted, uint64_t n);
 bool pc_spare_give(const void* at);

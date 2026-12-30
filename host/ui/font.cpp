@@ -2,7 +2,9 @@
 
 #include <string.h>
 
+#include "bc3.h"
 #include "host_font.h"
+#include "more_letters.h"
 #include "texobj.h"
 
 namespace vp {
@@ -11,7 +13,6 @@ namespace {
 
 constexpr uint32_t kBlocksAcross = VP_FONT_ATLAS / 4;
 constexpr uint32_t kAlphaBytes = 8;
-constexpr uint8_t kWhite[8] = {0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0};
 
 constexpr uint8_t kFormatBc3 = 77;
 
@@ -26,7 +27,7 @@ void upload(uint8_t* pixels) {
     for (uint32_t n = 0; n < VP_FONT_BLOCKS; n++) {
         uint8_t* b = block_at(pixels, n);
         memcpy(b, vp_font_alpha[n], kAlphaBytes);
-        memcpy(b + kAlphaBytes, kWhite, sizeof kWhite);
+        memcpy(b + kAlphaBytes, kBc3White, sizeof kBc3White);
     }
     tex_publish(pixels, static_cast<size_t>(VP_FONT_ATLAS) * VP_FONT_ATLAS);
     g_stats.uploads++;
@@ -66,12 +67,15 @@ bool font_sync(TexLookup lookup, uint64_t dict, uint32_t tex) {
 
 bool font_ready() { return g_pixels != nullptr; }
 uint8_t font_alpha(int glyph, int x, int y) {
+    if (font_is_more(glyph)) return more_letters_alpha(glyph - VP_FONT_GLYPHS, x, y);
     x += vp_font_x[glyph], y += vp_font_row[glyph] * VP_FONT_CELL_H;
-    uint64_t bits = 0;
-    memcpy(&bits, vp_font_alpha[static_cast<uint32_t>(y / 4) * kBlocksAcross + static_cast<uint32_t>(x / 4)] + 2, 6);
-    const int k = static_cast<int>(bits >> (3 * (y % 4 * 4 + x % 4)) & 7);
-    return static_cast<uint8_t>(k == 0 ? 255 : k == 1 ? 0 : (8 - k) * 255 / 7);
+    return bc3_alpha(vp_font_alpha[static_cast<uint32_t>(y / 4) * kBlocksAcross + static_cast<uint32_t>(x / 4)], x % 4, y % 4);
 }
+
+bool font_is_more(int glyph) { return glyph >= VP_FONT_GLYPHS; }
+bool font_drawn(int glyph) { return font_is_more(glyph) ? more_letters_drawn(glyph - VP_FONT_GLYPHS) : glyph != 0; }
+int font_advance(int glyph) { return font_is_more(glyph) ? more_letters_advance(glyph - VP_FONT_GLYPHS) : vp_font_advance[glyph]; }
+void font_cell(int glyph, int* w, int* h) { *w = font_is_more(glyph) ? more_letters_width(glyph - VP_FONT_GLYPHS) : vp_font_w[glyph], *h = VP_FONT_CELL_H; }
 
 int font_glyph_at(float u, float v) {
     const float x = u * VP_FONT_ATLAS + 0.5f, y = v * VP_FONT_ATLAS + 0.5f;
@@ -96,7 +100,8 @@ int font_next(const char** s) {
     if (code >= 0x20 && code < 0x7f) return static_cast<int>(code - 0x20);
     for (int i = 0x7f - 0x20; i < VP_FONT_GLYPHS; i++)
         if (vp_font_code[i] == code) return i;
-    return kUnknown;
+    const int more = more_letters_find(code);
+    return more == kMoreNone ? kUnknown : VP_FONT_GLYPHS + more;
 }
 
 float font_px(float scale, float aspect) { return scale * kLinePerScale / VP_FONT_LINE / aspect; }
@@ -104,17 +109,19 @@ float font_scale_of(float size) { return size * VP_FONT_LINE / VP_FONT_EM / kLin
 float font_rise(float scale) { return scale * kLinePerScale * VP_FONT_TOP / VP_FONT_LINE; }
 
 float font_place(int glyph, float scale, float aspect, Glyph* out) {
-    const float px = font_px(scale, aspect), w = vp_font_w[glyph];
-    const float x0 = vp_font_x[glyph], y0 = vp_font_row[glyph] * VP_FONT_CELL_H;
+    int cols, rows;
+    font_cell(glyph, &cols, &rows);
+    const bool more = font_is_more(glyph);
+    const float px = font_px(scale, aspect), w = static_cast<float>(cols), side = more ? kMoreSide : VP_FONT_ATLAS;
+    if (more) more_letters_corner(glyph - VP_FONT_GLYPHS, &out->u0, &out->v0);
+    else out->u0 = vp_font_x[glyph] / side, out->v0 = vp_font_row[glyph] * VP_FONT_CELL_H / side;
     out->x = -static_cast<float>(VP_FONT_PAD) * px;
     out->w = w * px;
     out->y = font_rise(scale);
     out->h = scale * kLinePerScale * VP_FONT_CELL_H / VP_FONT_LINE;
-    out->u0 = x0 / VP_FONT_ATLAS;
-    out->v0 = y0 / VP_FONT_ATLAS;
-    out->u1 = (x0 + w) / VP_FONT_ATLAS;
-    out->v1 = (y0 + VP_FONT_CELL_H) / VP_FONT_ATLAS;
-    return static_cast<float>(vp_font_advance[glyph]) / 64.f * px;
+    out->u1 = out->u0 + w / side;
+    out->v1 = out->v0 + VP_FONT_CELL_H / side;
+    return static_cast<float>(font_advance(glyph)) / 64.f * px;
 }
 
 float font_width(const char* s, float scale, float aspect) {

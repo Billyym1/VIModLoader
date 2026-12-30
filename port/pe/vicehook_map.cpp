@@ -1,4 +1,5 @@
 #include "vicehook.h"
+#include "../rt/name64.h"
 
 namespace vp {
 namespace pe {
@@ -83,9 +84,20 @@ int marker_info(int, void*) { return 0; }
 uint32_t sprite_add(const char*, const char*) { return 0; }
 int sprite_swap(uint32_t, const char*, const char*) { return 0; }
 void sprite_restore(uint32_t) {}
-int picture_swap(uint64_t, const char*, const char*) { return 0; }
-void picture_restore(uint64_t) {}
-int picture_load(const char*) { return -1; }
+
+constexpr uint64_t kDictExists = 0x883D2D2F45FE9C4Dull, kDictAsk = 0x4B9BA7B224E42F80ull, kDictLoaded = 0xEAF6001B418DA6E2ull;
+constexpr size_t kNameMost = 128;
+int picture_swap(uint64_t key, const char* dict, const char* texture) {
+    return key && tick_thread() && good_text(dict, kNameMost) && good_text(texture, kNameMost) && host_picture_swap(key, name64(dict), name32(texture));
+}
+void picture_restore(uint64_t key) { if (tick_thread()) host_picture_back(key); }
+int picture_load(const char* dict) {
+    if (!tick_thread() || !good_text(dict, kNameMost)) return -1;
+    const uint64_t key = name64(dict);
+    if (!(ask(kDictExists, key)[0] & 0xff)) return -1;
+    if (ask(kDictLoaded, key)[0] & 0xff) return 1;
+    return ask(kDictAsk, key, 0), 0;
+}
 
 const Row kRows[] = {
     VP_ROW_AS("mapMarkerAdd", marker_add), VP_ROW_AS("mapMarkerAddForEntity", marker_on), VP_ROW_AS("mapMarkerMove", marker_move),
@@ -94,7 +106,10 @@ const Row kRows[] = {
     VP_ROW_AS("mapSpriteAdd", sprite_add), VP_ROW_AS("mapSpriteSwap", sprite_swap), VP_ROW_AS("mapSpriteRestore", sprite_restore),
     VP_ROW_AS("uiPictureSwap", picture_swap), VP_ROW_AS("uiPictureRestore", picture_restore), VP_ROW_AS("pictureDictionaryLoad", picture_load),
 };
-bool can(const char* name) { return !strncmp(name, "mapMarker", 9) && strcmp(name, "mapMarkerInfo"); }
+bool can(const char* name) {
+    if (!strncmp(name, "uiPicture", 9)) return host_app_icons_ready();
+    return !strcmp(name, "pictureDictionaryLoad") || (!strncmp(name, "mapMarker", 9) && strcmp(name, "mapMarkerInfo"));
+}
 }
 
 const Family kMapFamily = {table_of(kRows), &can, &follow};

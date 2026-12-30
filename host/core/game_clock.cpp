@@ -22,6 +22,9 @@ struct Seen {
 constexpr int64_t kTlsRunner = -0x180;
 constexpr uint64_t kRunnerProgram = 0x08, kRunnerFromProgram = 0x18;
 constexpr int32_t kTrusted = 8;
+constexpr int32_t kWatchFrames = 120, kMayMiss = 4;
+constexpr int32_t kOwnFrames = 15;
+constexpr int32_t kGoneFrames = 600;
 
 ClockNatives g_natives{};
 ClockStats g_stats{};
@@ -36,6 +39,25 @@ int32_t g_chosen = kNone;
 int32_t g_chosen_seen = 0;
 Seen g_seen[kSeenCap];
 size_t g_seen_count = 0;
+int32_t g_watch_start = kNone;
+int32_t g_watch_ran = 0;
+bool g_unsteady = false;
+int32_t g_own_seen = kNone;
+uint64_t g_heard;
+int32_t g_own_asked = kNone;
+
+void watch(int32_t frame) {
+    if (g_watch_start == kNone) g_watch_start = frame, g_watch_ran = 0;
+    const int32_t passed = frame - g_watch_start;
+    if (passed < kWatchFrames) return;
+    g_unsteady = passed - g_watch_ran > kMayMiss;
+    g_watch_start = frame, g_watch_ran = 0;
+}
+
+bool heard_here() {
+    const uint64_t heard = __atomic_load_n(&g_heard, __ATOMIC_RELAXED);
+    return heard && heard == thread_base();
+}
 
 int32_t call_int(uint64_t handler_va, uint32_t argc = 0, uint64_t arg = 0) {
     uint64_t args[2] = {arg, 0};
@@ -71,6 +93,7 @@ int32_t busiest() {
 bool elected(int32_t frame, int32_t thread) {
     if (g_chosen != kNone) {
         if (thread == g_chosen) {
+            if (g_own_seen != frame && !heard_here()) g_own_seen = frame, g_watch_ran++;
             g_chosen_seen = frame;
             return true;
         }
@@ -122,11 +145,13 @@ bool order(int32_t frame, int32_t thread) {
     Seen* s = nullptr;
     for (size_t i = 0; i < g_seen_count; i++)
         if (g_seen[i].id == thread) s = &g_seen[i];
+    for (size_t i = 0; !s && g_seen_count == kSeenCap && i < g_seen_count; i++)
+        if (g_seen[i].last == kNone || frame - g_seen[i].last > kGoneFrames) *(s = &g_seen[i]) = Seen{thread, 0, kNone, 0};
     if (!s && g_seen_count < kSeenCap) *(s = &g_seen[g_seen_count++]) = Seen{thread, 0, kNone, 0};
     if (!s || s->last == frame) return false;
     s->last = frame;
     if (g_chosen_seen == frame) return s->behind++, false;
-    return s->behind >= kTrusted;
+    return s->behind >= kTrusted || (g_unsteady && (g_own_asked == kNone || frame - g_own_asked > kOwnFrames));
 }
 void count(int32_t frame, bool stood) {
     if (g_last_frame != kNone && frame - g_last_frame > 1 && frame - g_last_frame < kLostFrames) g_stats.missed += static_cast<uint32_t>(frame - g_last_frame - 1);
@@ -142,6 +167,7 @@ bool clock_install(const ClockNatives& n) {
     g_natives = n;
     tick_set_clock(&clock_ms);
     tick_set_gate(&clock_gate, &clock_turn_over);
+    tick_set_worth(&clock_worth_waiting);
     return true;
 }
 
@@ -152,17 +178,30 @@ bool clock_gate() {
     if (frame == g_last_frame && !g_natives.thread_active) return false;
     const int32_t thread = call_int(g_natives.this_thread);
     if (thread <= 0) return false;
+    if (g_chosen != kNone) watch(frame);
     const bool may = order(frame, thread);
     if (elected(frame, thread)) {
-        if (frame == g_last_frame) return false;
         const uint64_t runner = g_natives.runner_table ? runner_now() : 0;
         g_chosen_program = runner ? at<uint64_t>(runner + kRunnerProgram) : 0;
+        if (frame == g_last_frame) return false;
         return count(frame, false), true;
     }
     if (!may || frame == g_last_frame || !lend()) return false;
     return count(frame, true), true;
 }
 bool clock_stands_in() { return g_lent != 0; }
+bool clock_needs_own() {
+    if (g_lent) g_own_asked = g_last_frame;
+    return g_lent != 0;
+}
+bool clock_worth_waiting() { return g_chosen != kNone && call_int(g_natives.frame_count) != g_last_frame && call_int(g_natives.this_thread) == g_chosen; }
+bool clock_wants_ears() { return g_chosen != kNone && g_unsteady; }
+void clock_heard(void* ctx) {
+    if (!clock_wants_ears() || in_tick_here() || !clock_worth_waiting()) return;
+    __atomic_store_n(&g_heard, thread_base(), __ATOMIC_RELAXED);
+    tick_enter(ctx);
+    __atomic_store_n(&g_heard, uint64_t{0}, __ATOMIC_RELAXED);
+}
 void clock_turn_over() { give_back(); }
 ClockStats clock_stats() { return g_stats; }
 
@@ -186,6 +225,11 @@ void clock_reset() {
     g_chosen = kNone;
     g_chosen_seen = 0;
     g_seen_count = 0;
+    g_watch_start = kNone;
+    g_watch_ran = 0;
+    g_unsteady = false;
+    g_own_seen = g_own_asked = kNone;
+    g_heard = 0;
 }
 
 }

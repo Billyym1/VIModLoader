@@ -31,6 +31,7 @@
 #include "lights.h"
 #include "mark.h"
 #include "extra.h"
+#include "flat.h"
 #include "wake.h"
 #include "native_bridge.h"
 #include "look.h"
@@ -51,6 +52,9 @@
 #include "world_lists.h"
 #include "app_icons.h"
 #include "menu.h"
+#include "more_letters.h"
+#include "sharp_letters.h"
+#include "../../port/rt/letters.h"
 #include "notify.h"
 #include "pad.h"
 #include "ime.h"
@@ -111,6 +115,14 @@ VP_HIDDEN void vp_watch_stub_12();
 VP_HIDDEN void vp_watch_stub_13();
 VP_HIDDEN void vp_watch_stub_14();
 VP_HIDDEN void vp_watch_stub_15();
+VP_HIDDEN void vp_watch_stub_16();
+VP_HIDDEN void vp_watch_stub_17();
+VP_HIDDEN void vp_watch_stub_18();
+VP_HIDDEN void vp_watch_stub_19();
+VP_HIDDEN void vp_watch_stub_20();
+VP_HIDDEN void vp_watch_stub_21();
+VP_HIDDEN void vp_watch_stub_22();
+VP_HIDDEN void vp_watch_stub_23();
 VP_HIDDEN void vp_blob_watch(uint32_t slot, void* ctx);
 VP_HIDDEN void logLine(const char* s);
 VP_HIDDEN extern uint64_t g_tramp;
@@ -149,6 +161,10 @@ static bool can_write(uint64_t at, uint64_t size) {
 }
 #else
 static bool can_write(uint64_t, uint64_t) { return true; }
+#endif
+
+#ifdef VP_HAS_PE
+namespace vp { namespace pe { bool sharp_ink(uint32_t code, int em, ui::SharpInk* out); } }
 #endif
 
 namespace {
@@ -198,7 +214,24 @@ bool start_clock() {
                               handler_of("GET_ID_OF_THIS_THREAD"), handler_of("IS_THREAD_ACTIVE"), VP_MENU_TOLD_TABLE});
 }
 
+constexpr uint64_t kEars[] = {0x582c0998b0981713ull, 0xeb31c3c7a18dfdd6ull, 0xd1f0e9882bd42914ull, 0x18afb44582a4e077ull,
+                              0x6c660bb25792a0f9ull, 0x93551a734004ca67ull, 0x26a8372bb81c7a4full, 0x6a8da5b50c5de432ull};
+constexpr int kForMods = 5;
+bool g_listening;
+void on_ear(vp::NativeCtx* ctx, uint64_t) { vp::clock_heard(ctx); }
+void listen_if_needed() {
+    if (g_listening || !vp::clock_wants_ears()) return;
+    g_listening = true;
+    int ears = 0;
+    for (const uint64_t id : kEars)
+        if (vp::watch_free() > kForMods) ears += vp::watch_add_inner(id, &on_ear);
+    char says[] = "[vp] el guion que da los turnos falta a menudo: se escuchan 0 natives mas";
+    says[sizeof says - 14] = static_cast<char>('0' + ears);
+    logLine(says);
+}
+
 void keys_cb(void*) {
+    listen_if_needed();
     vp::keys_frame();
     vp::wake_frame();
     vp::saves_frame();
@@ -208,7 +241,9 @@ void keys_cb(void*) {
 uint64_t watch_address(uint64_t id) {
     static const uint64_t ped = vp_host_native_by_name("PLAYER_PED_ID")->id;
     const int row = id == ped ? -1 : vp::any_native_row(id);
-    return row >= 0 && (vp_native_watchable[row / 8] >> row % 8 & 1) ? vp::any_native_va(id) : 0;
+    bool can = row >= 0 && (vp_native_watchable[row / 8] >> row % 8 & 1);
+    for (const uint64_t ear : kEars) can |= row >= 0 && g_head.by_data && ear == id;
+    return can ? vp::any_native_va(id) : 0;
 }
 
 void install_phone() {
@@ -217,7 +252,9 @@ void install_phone() {
         (uint64_t)&vp_watch_stub_3, (uint64_t)&vp_watch_stub_4, (uint64_t)&vp_watch_stub_5,
         (uint64_t)&vp_watch_stub_6, (uint64_t)&vp_watch_stub_7, (uint64_t)&vp_watch_stub_8,
         (uint64_t)&vp_watch_stub_9, (uint64_t)&vp_watch_stub_10, (uint64_t)&vp_watch_stub_11,
-        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15};
+        (uint64_t)&vp_watch_stub_12, (uint64_t)&vp_watch_stub_13, (uint64_t)&vp_watch_stub_14, (uint64_t)&vp_watch_stub_15,
+        (uint64_t)&vp_watch_stub_16, (uint64_t)&vp_watch_stub_17, (uint64_t)&vp_watch_stub_18, (uint64_t)&vp_watch_stub_19,
+        (uint64_t)&vp_watch_stub_20, (uint64_t)&vp_watch_stub_21, (uint64_t)&vp_watch_stub_22, (uint64_t)&vp_watch_stub_23};
     static_assert(sizeof stubs / sizeof *stubs == vp::kWatchSlots, "una entrada por hueco (stub.S)");
     vp::watch_install(stubs, &watch_address);
     g_watches = (uint64_t)vp::watch_table();
@@ -277,13 +314,27 @@ void use_sheets(const vp::ui::SpriteTex tex[vp::ui::kSurfaceTextures], vp::ui::S
     vp::ui::page_sheet_install(tex);
     vp::ui::surface_install(tex);
     vp::ui::soft_sheet_install(soft);
-    vp::ui::app_icons_install({VP_PICTURE_STORE, VP_PICTURE_TXD}, tex[vp::ui::kSurfaceNeeded], &logLine);
+    vp::ui::app_icons_sheet(tex[vp::ui::kSurfaceNeeded]);
+}
+bool picture_there(uint64_t name) {
+    constexpr uint64_t kThere = 0xD1ACB47F05307118ull;
+    if (!vp::any_native_va(kThere)) return true;
+    vp_impl_nativeInit(kThere), vp_impl_nativePush64(name);
+    const uint64_t* const ret = vp_impl_nativeCall();
+    return !ret || (ret[0] & 0xff);
+}
+void lend_pictures() {
+    if (!VP_PICTURE_ASK_0) return;
+    static const vp::ui::PictureGame pictures = {{VP_PICTURE_ASK_0, VP_PICTURE_ASK_1}, VP_PICTURE_SLOTS,
+        {{VP_LOGO_COUNT, VP_LOGO_BUCKETS, VP_LOGO_ENTRIES, VP_LOGO_STRIDE, VP_LOGO_POOL}, *(void* (**)(size_t))VP_SLOT_malloc, &can_write}, &vp::phone_icon_used, &picture_there};
+    vp::ui::app_icons_install(pictures, &logLine);
+    g_head.picture_ask[0] = (uint64_t)&vp_picture_ask_0, g_head.picture_ask[1] = (uint64_t)&vp_picture_ask_1;
 }
 void own_sheets() {
     static bool used;
     if (!vp::ui::own_tex_ready() || used || vp::ui::page_sheet_shown()) return;
     vp::ui::SpriteTex tex[vp::ui::kSurfaceTextures];
-    static_assert(vp::ui::kOwnTextures == vp::ui::kSurfaceTextures + 2 && vp::ui::kOwnSmall == vp::ui::kSurfaceSmall, "las de mas: la primera grande, para los recortes suaves, y la ultima, para las demas imagenes");
+    static_assert(vp::ui::kOwnTextures == vp::ui::kSurfaceTextures + 4 && vp::ui::kOwnSmall == vp::ui::kSurfaceSmall, "las de mas: la primera grande, para los recortes suaves, otra, para las demas imagenes, y las dos ultimas, para las letras");
     for (int t = 0; t < vp::ui::kSurfaceTextures; t++) tex[t] = vp::ui::own_tex(t < vp::ui::kSurfaceSmall ? t : t + 1);
     use_sheets(tex, vp::ui::own_tex(vp::ui::kSurfaceSmall));
     vp::ui::ui_set_image_texture(vp::ui::own_tex(vp::ui::kOwnPlain));
@@ -291,6 +342,9 @@ void own_sheets() {
 }
 void paint_all() { own_sheets(), vp::ui::ui_repaint(); }
 
+#ifdef VP_HAS_PORT
+int ask_letters(const uint32_t* wants) { return vp::disk_ask(vp::disk_find(VP_LETTERS_NAME), 0, VP_READ_MAX, wants, VP_LETTERS_TOGETHER * sizeof *wants); }
+#endif
 void start_ui() {
     vp::ui::ui_start();
     vp::ui::nat_force(vp::ui::Nat::SpriteDict, true);
@@ -306,6 +360,20 @@ void start_ui() {
     use_sheets(kSheets, {VP_TEX_SHEET6_DICT, VP_TEX_SHEET6_NAME});
     vp::ui::own_tex_install({{VP_LOGO_COUNT, VP_LOGO_BUCKETS, VP_LOGO_ENTRIES, VP_LOGO_STRIDE, VP_LOGO_POOL}, {VP_TEX_SHEET6_DICT, VP_TEX_SHEET6_NAME},
                              *(void* (**)(size_t))VP_SLOT_malloc, &can_write, &logLine});
+#ifdef VP_HAS_WIN32
+    void* (*const take)(size_t) = &malloc;
+    void (*const give)(void*) = &free;
+#else
+    void* (*const take)(size_t) = *(void* (**)(size_t))VP_SLOT_malloc;
+    void (*const give)(void*) = *(void (**)(void*))VP_SLOT_free;
+#endif
+    vp::ui::surface_memory(take, give), vp::ui::flat_memory(take, give);
+#ifdef VP_HAS_PORT
+    if (vp::disk_find(VP_LETTERS_NAME) >= 0) vp::ui::more_letters_install({&ask_letters, &vp::disk_look, &vp::disk_drop}, vp::ui::own_tex(vp::ui::kOwnLetters));
+#endif
+#ifdef VP_HAS_PE
+    vp::ui::sharp_letters_install(&vp::pe::sharp_ink, vp::ui::own_tex(vp::ui::kOwnSharp));
+#endif
     vp::ui::screen_set_repaint(true);
     vp::pad_set_state({(const volatile uint32_t*)VP_PAD_BUTTONS, (const volatile uint8_t*)VP_PAD_CONNECTED});
     vp::keys_set_touch((const volatile uint8_t*)VP_PAD_TOUCH);
@@ -366,6 +434,7 @@ static void start_all() {
                           *(void* (**)(size_t))VP_SLOT_malloc,  &can_write, &logLine, VP_LOGO_SIZE_FN, VP_LOGO_SIZE_FROM});
     if (g_head.by_data) g_head.menu_told = (uint64_t)&vp::menuhooks_begin;
     if (g_head.by_data) g_head.logo_lookup = 0, g_head.logo_add = VP_LOGO_SIZE_SLOT ? (uint64_t)&vp_logo_stub : 0;
+    lend_pictures();
     g_head.init_state = 4;
 #ifdef VP_HAS_PORT
     vp::disk_mount((void*)g_head.disk, g_head.disk_size);

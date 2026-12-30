@@ -1,4 +1,4 @@
-#include "win.h"
+#include "win_hid.h"
 
 namespace vp {
 namespace pe {
@@ -21,18 +21,12 @@ int WinHttpReceiveResponse(void*, void*) { return answer(false, kErrNotSent); }
 int WinHttpQueryHeaders(void*, uint32_t, const wchar_t*, void*, uint32_t*, uint32_t*) { return answer(false, kErrNotSent); }
 int WinHttpReadData(void*, void*, uint32_t, uint32_t* got) { return got ? (*got = 0) : 0, answer(false, kErrNotSent); }
 
-struct Guid { uint32_t a; uint16_t b, c; uint8_t d[8]; };
-void HidD_GetHidGuid(Guid* out) { *out = {0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}}; }
-void* SetupDiGetClassDevsW(const void*, const wchar_t*, void*, uint32_t) { return reinterpret_cast<void*>(~uint64_t{0}); }
-int no_device() { return answer(false, kErrBadHandle); }
-uint32_t HidP_GetCaps(void*, void*) { return 0xC0110001; }
-
 const Row kRows[] = {
     VP_ROW(WinHttpOpen), VP_ROW(WinHttpConnect), VP_ROW(WinHttpOpenRequest), VP_ROW(WinHttpCloseHandle), VP_ROW(WinHttpSetOption), VP_ROW(WinHttpSetTimeouts),
     VP_ROW(WinHttpSendRequest), VP_ROW(WinHttpReceiveResponse), VP_ROW(WinHttpQueryHeaders), VP_ROW(WinHttpReadData),
-    VP_ROW(HidD_GetHidGuid), VP_ROW(HidP_GetCaps), VP_ROW(SetupDiGetClassDevsW), VP_ROW_AS("SetupDiEnumDeviceInterfaces", no_device),
-    VP_ROW_AS("SetupDiGetDeviceInterfaceDetailW", no_device), VP_ROW_AS("SetupDiDestroyDeviceInfoList", no_device),
-    VP_ROW_AS("HidD_GetAttributes", no_device), VP_ROW_AS("HidD_GetPreparsedData", no_device), VP_ROW_AS("HidD_FreePreparsedData", no_device),
+    VP_ROW(HidD_GetHidGuid), VP_ROW(HidD_GetAttributes), VP_ROW(HidD_GetPreparsedData), VP_ROW(HidD_FreePreparsedData), VP_ROW(HidP_GetCaps),
+    VP_ROW(HidD_GetProductString), VP_ROW(HidD_GetManufacturerString),
+    VP_ROW(SetupDiGetClassDevsW), VP_ROW(SetupDiEnumDeviceInterfaces), VP_ROW(SetupDiGetDeviceInterfaceDetailW), VP_ROW(SetupDiDestroyDeviceInfoList),
 };
 const Table kTable = table_of(kRows);
 

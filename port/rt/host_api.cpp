@@ -12,6 +12,7 @@
 #include "game_clock.h"
 #include "images.h"
 #include "made_images.h"
+#include "keyask.h"
 #include "keys.h"
 #include "overlay.h"
 #include "pad.h"
@@ -25,6 +26,7 @@
 #include "tick.h"
 #include "turn_meter.h"
 #include "typing.h"
+#include "ui.h"
 #include "vfs.h"
 
 extern "C" {
@@ -91,6 +93,11 @@ static bool allowed(uint64_t p, uint64_t n, int what) {
 }
 bool host_readable(uint64_t p, uint64_t n) { return allowed(p, n, kCanRead); }
 bool host_writable(uint64_t p, uint64_t n) { return allowed(p, n, kCanWrite); }
+HostRegion host_region_now(uint64_t at) {
+    Region r{};
+    if (sceKernelVirtualQuery(reinterpret_cast<const void*>(at), 0, &r, sizeof r) || at < r.begin || at >= r.end) return {};
+    return {r.begin, r.end, true, (r.protection & kCanRead) != 0, (r.protection & kCanWrite) != 0};
+}
 HostRegion host_region(uint64_t at) {
     if (const Region* const r = region_of(at)) return {r->begin, r->end, true, (r->protection & kCanRead) != 0, (r->protection & kCanWrite) != 0};
     Region next{};
@@ -106,6 +113,7 @@ int host_key(uint32_t vk) { return keys_state(vk); }
 bool host_key_held(uint32_t vk) { return keys_held(vk); }
 int host_key_text(uint32_t vk, char* out, int cap) { return typing_text(vk, out, cap); }
 void host_key_claim(uint32_t vk) { keys_claim(vk); }
+void host_pad_read() { keyask_pad_read(); }
 void host_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&)) { keys_set_mouse(wanted, moved); }
 void host_set_window(bool (*in_front)()) { controls_set_window(in_front); }
 const char* host_button_names(const char* s, char* out, size_t room, bool symbols) { return pckeys_text(s, out, room, symbols); }
@@ -194,7 +202,7 @@ bool host_page_idle() { return ui::page_sheet_idle(); }
 
 int host_image_make(int id, const uint32_t* px, int w, int h) { return ui::made_memory(&malloc), ui::made_put(id, px, w, h); }
 
-uint64_t host_app_icon(const uint32_t* px, void (*breathe)()) {
+static const uint8_t* icon_blocks(const uint32_t* px, void (*breathe)()) {
     constexpr int kSide = ui::kAppIconSide;
     static uint8_t blocks[ui::kAppIconBytes];
     for (int y = 0; y < kSide; y += 4, breathe())
@@ -203,10 +211,22 @@ uint64_t host_app_icon(const uint32_t* px, void (*breathe)()) {
             for (int i = 0; i < 16; i++) p[i] = px[(y + i / 4) * kSide + x + i % 4];
             ui::bc7_encode(p, blocks + (y / 4 * (kSide / 4) + x / 4) * 16);
         }
-    ui::app_icons_memory(&malloc, &free);
-    return ui::app_icon_add(blocks);
+    return blocks;
 }
+uint64_t host_app_icon(const uint32_t* px, void (*breathe)()) { return ui::app_icons_memory(&malloc, &free), ui::app_icon_add(icon_blocks(px, breathe)); }
+bool host_app_icon_change(uint64_t name, const uint32_t* px, void (*breathe)()) { return ui::app_icon_there(name) && ui::app_icon_change(name, icon_blocks(px, breathe)); }
+bool host_app_icon_there(uint64_t name) { return ui::app_icon_there(name); }
 bool host_app_icons_ready() { return ui::app_icons_ready(); }
+bool host_picture_swap(uint64_t name, uint64_t dict, uint32_t texture) {
+    const ui::TexLookup lookup = ui::ui_texture_lookup();
+    return lookup && lookup(dict, texture) && ui::picture_swap(name, {dict, texture});
+}
+void host_picture_back(uint64_t name) { ui::picture_back(name); }
+bool host_letters(uint64_t* dict, uint32_t* tex) {
+    const ui::SpriteTex font = ui::ui_font_texture();
+    *dict = font.dict, *tex = font.tex;
+    return ui::ui_texture_lookup() && ui::font_sync(ui::ui_texture_lookup(), font.dict, font.tex);
+}
 
 int host_surface_open() { return ui::surface_memory(&malloc, &free), ui::surface_open(); }
 void host_surface_close(int id) { ui::surface_close(id); }

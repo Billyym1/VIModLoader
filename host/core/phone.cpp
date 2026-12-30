@@ -6,6 +6,7 @@
 
 #include "events.h"
 #include "phone_ids.h"
+#include "phone_name.h"
 #include "spawn.h"
 #include "watch.h"
 
@@ -35,6 +36,8 @@ struct App {
     uint32_t id;
     uint64_t icon;
     int shown;
+    uint32_t label;
+    bool badge;
 };
 
 struct List {
@@ -57,6 +60,9 @@ int g_home_count;
 uint64_t g_home_signature;
 bool g_building;
 bool g_said_first, g_said_room;
+[[clang::require_constant_initialization]] TileName g_name;
+uint64_t g_tile_type;
+bool g_naming;
 
 uint32_t g_generation, g_focus, g_last_focus, g_home_focus, g_quiet = kPhoneQuiet, g_exit_age;
 bool g_active, g_exiting, g_select, g_select_home;
@@ -205,14 +211,36 @@ const char* add_tile(const ScriptHold& list_hold, const App& app, uint64_t box_t
     if (now.count >= now.room) return "no caben mas apps en la lista";
     const TileObject last = at<TileObject>(now.last_tile);
     put(tile + offsetof(TileObject, id), app.id);
-    put(tile + offsetof(TileObject, label), uint32_t{0});
+    put(tile + offsetof(TileObject, label), app.label);
     put(tile + offsetof(TileObject, icon), app.icon);
-    put(tile + offsetof(TileObject, flags), last.flags & ~uint64_t{1});
+    put(tile + offsetof(TileObject, flags), (last.flags & ~uint64_t{1}) | app.badge);
     put_reference(box + offsetof(BoxObject, tile), tile);
     put_reference(now.data + sizeof(ArrayObject) + now.count * 8ull, box);
     put(now.at + offsetof(ListObject, count), uint64_t{now.version + 1} << 32 | (now.count + 1));
     return nullptr;
 }
+
+uint64_t name_room(uint64_t p, uint64_t near, uint64_t* from) {
+    const uint64_t page = p & ~(kPage - 1), first = p - page < near ? page : p - near;
+    const uint64_t last = p + (near ? near : 4) > page + kPage ? page + kPage : p + (near ? near : 4);
+    const bool safe = (is_young(first) && is_young(last - 1)) || (inside(first, old(), kOldSize) && inside(last - 1, old(), kOldSize));
+    return *from = first, safe ? last - first : 0;
+}
+bool name_home(uint64_t field) {
+    uint64_t list;
+    List s;
+    return field && read(field, &list) && parse(list, &s) && (s.ours || s.last_id == kSettingsApp);
+}
+bool name_label(uint32_t label) {
+    for (int i = 0; label && i < g_app_count; i++) if (g_apps[i].label == label) return true;
+    for (int i = 0; label && i < g_home_count; i++) if (g_home_labels[i] == label) return true;
+    return false;
+}
+bool name_tile_field(uint64_t field) {
+    uint64_t type;
+    return !g_tile_type || (read(field - offsetof(TileObject, label), &type) && (type & kHeader) == g_tile_type);
+}
+constexpr TileName::Game kNameGame = {&name_room, &name_home, &name_label, &name_tile_field};
 
 uint64_t add_apps(const List& s, const App* apps, int count) {
     if (!plain_boxes(s) || !plain_type(s.tile_type, sizeof(TileObject) - 8)) {
@@ -272,7 +300,7 @@ int look(uint64_t cell, uint64_t* field, List* s, App apps[kPhoneApps]) {
     g_stats.lists++;
     if (!g_said_first && g_log) g_log("movil: encontrada la lista de apps");
     g_said_first = true;
-    if (s->ours || s->last_id == kSettingsApp) remember_home(*s);
+    if (s->ours || s->last_id == kSettingsApp) remember_home(*s), g_name.home_field(*field), g_tile_type = s->tile_type;
     store(g_active, true);
     store(g_exiting, false);
     if (s->last_id != kSettingsApp) g_building = true;
@@ -282,8 +310,37 @@ int look(uint64_t cell, uint64_t* field, List* s, App apps[kPhoneApps]) {
     return g_app_count;
 }
 
+void announce(const NativeCtx* ctx, uint64_t original, uint64_t field) {
+    uint64_t args[1] = {field}, ret[4] = {};
+    NativeCtx again{args, ret, 1, ctx->slot};
+    vp_invoke_aligned(original, &again);
+}
+
+void name_tile(const NativeCtx* ctx, uint64_t original) {
+    if (!original || !load(g_naming)) return;
+    uint64_t tell[TileName::kMostTells];
+    int n = 0;
+    {
+        const Guard guard;
+        if (guard.held) n = g_name.field(kNameGame, ctx->args[0], tell);
+    }
+    for (int i = 0; i < n; i++) announce(ctx, original, tell[i]);
+}
+void name_settled() {
+    if (!load(g_naming)) return;
+    char line[400];
+    bool say = false;
+    {
+        const Guard guard;
+        say = guard.held && g_name.settled(line, sizeof line);
+    }
+    if (say && g_log) g_log(line);
+}
+
 void on_field(NativeCtx* ctx, uint64_t original) {
-    if (ctx->argc < 1 || !g_game.young || !readable(ctx->args[0], 8)) return;
+    if (ctx->argc < 1 || !g_game.young) return;
+    name_tile(ctx, original);
+    if (!readable(ctx->args[0], 8)) return;
     uint64_t field = 0;
     List s;
     App apps[kPhoneApps];
@@ -291,15 +348,13 @@ void on_field(NativeCtx* ctx, uint64_t original) {
     const uint64_t list = count ? add_apps(s, apps, count) : 0;
     uint64_t held;
     if (!list || !original || !read(field, &held) || held != list) return;
-    uint64_t args[1] = {field}, ret[4] = {};
-    NativeCtx again{args, ret, 1, ctx->slot};
-    vp_invoke_aligned(original, &again);
+    announce(ctx, original, field);
 }
 
 void on_peek(NativeCtx* ctx, uint64_t) {
     if (ctx->argc < 2 || static_cast<uint32_t>(ctx->args[0]) != kCellphone) return;
     store(g_quiet, 0u);
-    if (!(ctx->ret[0] & 0xff) || !ctx->args[1]) return;
+    if (!(ctx->ret[0] & 0xff) || !ctx->args[1]) return name_settled();
     const uint32_t event = at<uint32_t>(ctx->args[1]), param = at<uint32_t>(ctx->args[1] + 8);
     if (event != kItemFocused && event != kItemSelected) return;
     __atomic_add_fetch(&g_stats.messages, 1, __ATOMIC_RELAXED);
@@ -307,8 +362,12 @@ void on_peek(NativeCtx* ctx, uint64_t) {
         bool home = false, theirs = false;
         {
             const Guard guard;
-            for (int i = 0; guard.held && i < g_home_count; i++) theirs = theirs || g_home_ids[i] == param;
+            uint32_t label = 0;
+            for (int i = 0; guard.held && i < g_home_count; i++) if (g_home_ids[i] == param) theirs = true, label = g_home_labels[i];
             home = theirs || (guard.held && is_app(param));
+            for (int i = 0; home && !theirs && i < g_app_count; i++) if (g_apps[i].id == param) label = g_apps[i].label;
+            if (guard.held) g_name.focus(!home ? TileName::kNobody : theirs ? TileName::kTheirs : TileName::kOurs, label);
+            store(g_naming, guard.held && g_name.who() != TileName::kNobody && g_app_count);
         }
         store(g_last_focus, param);
         if (home) store(g_focus, param);
@@ -321,10 +380,11 @@ void on_peek(NativeCtx* ctx, uint64_t) {
         store(g_exit_age, 0u);
         store(g_exiting, true);
     }
+    store(g_naming, false);
     store(g_home_focus, 0u);
     store(g_select_focus, load(g_focus));
     store(g_select_item, param);
-    store(g_select_home, load(g_last_focus) == load(g_focus));
+    store(g_select_home, param != kTempExitScreen && load(g_last_focus) == load(g_focus));
     store(g_select, true);
 }
 
@@ -341,17 +401,17 @@ void phone_install(const PhoneGame& game, void (*log)(const char*)) {
     g_log = log;
 }
 
-bool phone_app_add(uint32_t id, uint64_t icon) {
+bool phone_app_add(uint32_t id, uint64_t icon, uint32_t label) {
     if (id == 0 || !start()) return false;
     const Guard guard;
     if (!guard.held) return false;
     for (int i = 0; i < g_app_count; i++) {
         if (g_apps[i].id != id) continue;
-        g_apps[i].icon = icon;
+        g_apps[i].icon = icon, g_apps[i].label = label;
         return true;
     }
     if (g_app_count == kPhoneApps) return false;
-    g_apps[g_app_count++] = {id, icon, 0};
+    g_apps[g_app_count++] = {id, icon, 0, label, false};
     return true;
 }
 
@@ -373,6 +433,21 @@ int phone_app_shown(uint32_t id) {
     for (int i = 0; i < g_app_count; i++)
         if (g_apps[i].id == id) return g_apps[i].shown;
     return -1;
+}
+
+bool phone_icon_used(uint64_t icon) {
+    const Guard guard;
+    for (int i = 0; guard.held && i < g_app_count; i++)
+        if (g_apps[i].icon == icon) return true;
+    return !guard.held;
+}
+
+bool phone_app_badge(uint32_t id, bool on) {
+    const Guard guard;
+    if (!guard.held) return false;
+    for (int i = 0; i < g_app_count; i++)
+        if (g_apps[i].id == id) return g_apps[i].badge = on, true;
+    return false;
 }
 
 int phone_home(uint32_t* ids, uint32_t* flags, int cap) {
@@ -436,7 +511,9 @@ void phone_reset() {
     g_building = g_said_first = g_said_room = g_active = g_exiting = g_select = g_select_home = g_was_open = false;
     g_generation = g_focus = g_last_focus = g_home_focus = g_exit_age = g_select_focus = g_select_item = 0;
     g_quiet = kPhoneQuiet;
-    g_started = false;
+    g_started = g_naming = false;
+    g_name = TileName{};
+    g_tile_type = 0;
 }
 
 }

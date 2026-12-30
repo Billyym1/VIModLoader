@@ -5,7 +5,7 @@
 
 namespace vp {
 
-constexpr int kWatchSlots = 16;
+constexpr int kWatchSlots = 24;
 constexpr int kWatchersPerNative = 4, kInnersPerNative = 2;
 
 enum WatchState : uint32_t { kWatchFree = 0, kWatchWanted = 1, kWatchOn = 2, kWatchFailed = 3 };
@@ -27,6 +27,7 @@ void watch_install(const uint64_t stubs[kWatchSlots], WatchAddress address);
 WatchSlot* watch_table();
 bool watch_add(uint64_t id, Watcher w);
 bool watch_add_inner(uint64_t id, InnerWatcher w);
+int watch_free();
 WatchState watch_function(uint64_t fn, uint64_t replacement);
 WatchState watch_native(uint64_t id, uint64_t replacement);
 uint64_t watch_original(uint64_t fn);

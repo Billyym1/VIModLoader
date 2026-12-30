@@ -23,6 +23,9 @@ bool surface_pending(int id);
 
 using SurfaceDraw = bool (*)(SpriteTex tex, float x, float y, float w, float h, UvRect uv, uint8_t alpha);
 void surface_paint(SurfaceDraw draw);
+void surface_inline(int id);
+bool surface_seen(int id);
+void surface_draw(int id, SurfaceDraw draw);
 void surface_let_go();
 
 void surface_without(SpriteTex tex, bool gone);

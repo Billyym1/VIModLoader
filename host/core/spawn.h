@@ -58,6 +58,9 @@ uint64_t script_type(uint64_t program, uint64_t type_hash, uint32_t* token);
 
 enum class SpawnState { Busy, Done, Failed };
 bool spawn_ped_begin(uint64_t model, const float pos[3], float heading, ScriptHold* job);
+bool spawn_vehicle_begin(uint64_t model, const float pos[3], float heading, ScriptHold* job);
+bool spawn_adopt(uint64_t task, ScriptHold* job);
+uint32_t spawn_type_now(uint64_t task_type);
 SpawnState spawn_poll(ScriptHold* job, EntityRef* out);
 uint32_t spawn_slots_free();
 

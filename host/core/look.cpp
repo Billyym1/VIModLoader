@@ -55,6 +55,15 @@ uint64_t look_model(uint64_t name, uint32_t* number) {
     if (number) *number = n;
     return at<uint64_t>(files + uint64_t{n} * at<uint32_t>(g_game.model_apart));
 }
+uint64_t look_name_of(uint32_t number) {
+    constexpr uint64_t kName = 0x60;
+    const uint32_t n = number & kNoModel;
+    const uint64_t there = g_game.models ? at<uint64_t>(g_game.model_there) : 0, files = g_game.models ? at<uint64_t>(g_game.model_files) : 0;
+    if (n == kNoModel || !there || !files || !(at<uint8_t>(there + n / 8) >> n % 8 & 1)) return 0;
+    const uint64_t file = at<uint64_t>(files + uint64_t{n} * at<uint32_t>(g_game.model_apart)), name = file ? at<uint64_t>(file + kName) : 0;
+    uint32_t back = kNoModel;
+    return name && look_model(name, &back) == file && back == n ? name : 0;
+}
 uint64_t look_pieces(uint32_t entity) { return known() && entity != kNobody ? fn<uint64_t(uint32_t)>(g_game.pieces)(entity) : 0; }
 
 void look_take_off(uint32_t entity, const uint32_t* categories, uint32_t count, uint8_t how) {

@@ -26,6 +26,7 @@ void vfs_mount(const void* bundle, size_t size);
 VfsFile* vfs_table();
 
 void vfs_forget(const char* folder);
+void vfs_forget_file(const char* path);
 
 const VfsFile* vfs_find(const char* path);
 struct VfsStat { uint64_t size, time; int disk; };

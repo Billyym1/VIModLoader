@@ -54,7 +54,7 @@ inline uint64_t bc7_pixels(uint64_t obj, uint32_t side) {
 }
 
 constexpr size_t kTexCard = 0x78, kCardWords = 8;
-constexpr uint32_t kCardBc1 = 169, kCardBc7 = 181, kCardOrder = 5, kCardFlat = 9, kCardColours = 7 << 9 | 6 << 6 | 5 << 3 | 4;
+constexpr uint32_t kCardBc1 = 169, kCardBc3 = 173, kCardBc7 = 181, kCardOrder = 5, kCardFlat = 9, kCardColours = 7 << 9 | 6 << 6 | 5 << 3 | 4;
 constexpr uint32_t kHighMask = 0xff, kFormatAt = 20, kWidthLowAt = 30, kWidthHighMask = 0xfff, kHeightAt = 14, kHeightMask = 0x3fff, kOrderAt = 20, kKindAt = 28;
 
 inline uint64_t card_pixels(const uint32_t* c) { return (static_cast<uint64_t>(c[1] & kHighMask) << 32 | c[0]) << 8; }

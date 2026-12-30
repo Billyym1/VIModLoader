@@ -60,20 +60,31 @@ const Drawn* drawn(uint32_t c) {
 uint32_t plain_char(uint32_t c) { return c == 0xa0 || c == 0x202f || c == 0x2009 ? ' ' : c == 0x2011 ? '-' : c; }
 bool unseen(uint32_t c) { return c == 0x200b || c == 0x200d || c == 0xfe0f || c == 0xfeff || c < 32; }
 
+struct More { bool found = false; float width = 0; std::vector<VpLetterPoint> shape; };
+std::unordered_map<uint32_t, More>& mores() { static auto* m = new std::unordered_map<uint32_t, More>; return *m; }
+uint32_t want_of(uint32_t c, int weight) { return vp_letter_want(weight >= 700 ? VP_LETTER_BOLD : weight >= 600 ? VP_LETTER_MEDIUM : VP_LETTER_PLAIN, c); }
+const More* more(uint32_t c, int weight) {
+    if (mores().empty()) return nullptr;
+    const auto it = mores().find(want_of(c, weight));
+    return it != mores().end() && it->second.found ? &it->second : nullptr;
+}
+
 struct Char { int glyph; float width; };
+std::unordered_map<uint64_t, Char>& measures() { static auto* m = new std::unordered_map<uint64_t, Char>; return *m; }
+uint64_t measure_key(const Face& f, uint32_t c) { return static_cast<uint64_t>(f.weight) << 32 | static_cast<uint64_t>(f.cut) << 48 | c; }
 const Char& measured(const Face& f, uint32_t c) {
-    static std::unordered_map<uint64_t, Char>* all = new std::unordered_map<uint64_t, Char>;
-    const uint64_t key = static_cast<uint64_t>(f.weight) << 32 | static_cast<uint64_t>(f.cut) << 48 | c;
-    const auto it = all->find(key);
-    if (it != all->end()) return it->second;
+    const uint64_t key = measure_key(f, c);
+    const auto it = measures().find(key);
+    if (it != measures().end()) return it->second;
     Char m{stbtt_FindGlyphIndex(&f.info, static_cast<int>(c)), 0};
     if (const Drawn* d = m.glyph ? nullptr : drawn(c)) m.width = d->width;
+    else if (const More* o = m.glyph ? nullptr : more(c, f.weight)) m.width = o->width;
     else {
         int w = 0, left;
         stbtt_GetGlyphHMetrics(&f.info, m.glyph, &w, &left);
         m.width = static_cast<float>(w) * f.unit;
     }
-    return (*all)[key] = m;
+    return measures()[key] = m;
 }
 
 Stretch fit_of(uint32_t c, const Style& s, float* width) {
@@ -95,6 +106,20 @@ Stretch fit_of(uint32_t c, const Style& s, float* width) {
     return *width = measured(*plain, c).width * kSquashed, Stretch{plain, kSquashed, 1, 0};
 }
 
+void outline(const stbtt_fontinfo& info, int glyph, float unit, const Matrix& k, Path* out) {
+    stbtt_vertex* v = nullptr;
+    const int n = stbtt_GetGlyphShape(&info, glyph, &v);
+    const auto at = [&](int x, int y) { return k.at(static_cast<float>(x) * unit, static_cast<float>(-y) * unit); };
+    for (int i = 0; i < n; i++) {
+        const stbtt_vertex& p = v[i];
+        if (p.type == STBTT_vmove) out->move(at(p.x, p.y));
+        else if (p.type == STBTT_vline) out->line(at(p.x, p.y));
+        else if (p.type == STBTT_vcurve) out->quad(at(p.cx, p.cy), at(p.x, p.y));
+        else out->cubic(at(p.cx, p.cy), at(p.cx1, p.cy1), at(p.x, p.y));
+    }
+    stbtt_FreeShape(&info, v);
+}
+
 std::unordered_map<uint64_t, Mask>& kept() { static auto* k = new std::unordered_map<uint64_t, Mask>; return *k; }
 
 }
@@ -105,6 +130,25 @@ bool font_add(int weight, const uint8_t* ttf, Cut cut) {
     f.unit = stbtt_ScaleForMappingEmToPixels(&f.info, 1);
     faces().push_back(f);
     return true;
+}
+
+bool font_lacks(uint32_t c, const Style& s, uint32_t* want) {
+    c = plain_char(c);
+    const Face* const f = face(s.weight);
+    if (c < 0x80 || c >= VP_LETTER_CODES || !f || unseen(c) || drawn(c)) return false;
+    *want = want_of(c, f->weight);
+    return !mores().count(*want) && !stbtt_FindGlyphIndex(&f->info, static_cast<int>(c));
+}
+void font_more(uint32_t want, const VpLetter* l) {
+    size_t old = 0;
+    for (const Face& f : faces()) old += measures().erase(measure_key(f, vp_letter_code(want)));
+    if (old) kept().clear();
+    More& m = mores()[want];
+    m = More{};
+    if (!l || !l->found) return;
+    const VpLetterPoint* const from = reinterpret_cast<const VpLetterPoint*>(l + 1);
+    m.found = true, m.width = l->advance;
+    if (l->points <= VP_LETTER_POINTS) m.shape.assign(from, from + l->points);
 }
 
 float char_width(uint32_t c, const Style& s) {
@@ -137,18 +181,29 @@ void glyph_path(uint32_t c, const Style& s, const Matrix& place, Path* out) {
     k = place.then(k);
     if (!m.glyph) {
         if (const Drawn* d = drawn(c)) { svg_path(d->d, k, out); return; }
+        if (const More* o = more(c, f->weight)) {
+            const auto to = [&](int x, int y) { return k.at(static_cast<float>(x) / VP_LETTER_EM, static_cast<float>(-y) / VP_LETTER_EM); };
+            for (const VpLetterPoint& p : o->shape) {
+                if (p.kind == STBTT_vmove) out->move(to(p.x, p.y));
+                else if (p.kind == STBTT_vline) out->line(to(p.x, p.y));
+                else if (p.kind == STBTT_vcurve) out->quad(to(p.cx, p.cy), to(p.x, p.y));
+                else out->cubic(to(p.cx, p.cy), to(p.cx1, p.cy1), to(p.x, p.y));
+            }
+            return;
+        }
     }
-    stbtt_vertex* v = nullptr;
-    const int n = stbtt_GetGlyphShape(&f->info, m.glyph, &v);
-    const auto at = [&](int x, int y) { return k.at(static_cast<float>(x) * f->unit, static_cast<float>(-y) * f->unit); };
-    for (int i = 0; i < n; i++) {
-        const stbtt_vertex& p = v[i];
-        if (p.type == STBTT_vmove) out->move(at(p.x, p.y));
-        else if (p.type == STBTT_vline) out->line(at(p.x, p.y));
-        else if (p.type == STBTT_vcurve) out->quad(at(p.cx, p.cy), at(p.x, p.y));
-        else out->cubic(at(p.cx, p.cy), at(p.cx1, p.cy1), at(p.x, p.y));
-    }
-    stbtt_FreeShape(&f->info, v);
+    outline(f->info, m.glyph, f->unit, k, out);
+}
+
+bool font_mask(const uint8_t* ttf, uint32_t c, float em, Mask* out) {
+    stbtt_fontinfo info;
+    if (!stbtt_InitFont(&info, ttf, stbtt_GetFontOffsetForIndex(ttf, 0))) return false;
+    const int glyph = stbtt_FindGlyphIndex(&info, static_cast<int>(c));
+    Path p;
+    if (glyph) outline(info, glyph, stbtt_ScaleForMappingEmToPixels(&info, 1), Matrix{em, 0, 0, em, 0, 0}, &p);
+    if (p.pts.empty()) return false;
+    fill(p, -4096, -4096, 4096, 4096, out);
+    return out->w > 0;
 }
 
 const Mask* glyph(uint32_t c, const Style& s, float sx, float sy, float x) {

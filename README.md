@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Runs PC mods for GTA VI on PS5, <b>as they are</b>.<br>
-<a href="release/VImodloader-beta-0.35.elf">Download beta 0.35</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="../../issues/new?template=log.yml">Send your log</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
+<a href="release/VImodloader-beta-0.36.elf">Download beta 0.36</a> · <a href="README.es.md">Español</a> · <a href="#buttons">Buttons</a> · <a href="../../issues/new?template=log.yml">Send your log</a> · <a href="#your-feedback-matters">Give feedback</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a></p>
 
 **The goal of this project is to run every PC mod for GTA VI on PS5**, using the original `.asi` and `.dll` files, without rewriting or recompiling them. We are not there yet: this is a beta, and not all mods work. The ones we support today are [listed below](#supported-mods).
 
@@ -11,28 +11,29 @@
 > - The console can shut down (kernel panic).
 > - Single player only. Do not go online with mods.
 
-## What's new in beta 0.35
+## What's new in beta 0.36
 
-**Works with the latest Homestead, 0.5.3.** With beta 0.34 and older, Homestead 0.4.0 and newer never opened its menu. Now the menu opens and moves smoothly, and you can use its wheel with the touchpad.
+**Sharp menus on 4K TVs.** Large letters in mod menus were stretched and looked blurry. Now they are drawn at their real size, and small windows, such as Homestead's hints and bars, are drawn at 4K too.
 
-**Works together with [OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu).** Before, if it got into the game first, our mods did not load. Tested with its version 0.5.1 (not yet with 0.6) and [kstuff-ng-p2k 1.06.2](https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.2), on firmware 14.42. **Give kstuff a few seconds to load** before sending anything else: see [how to load both](#with-openleonidamenu).
+**Two more mods:** [GTAmari](#gtamari), which rolls everything up into a ball, and [VICEHUSTLING](#vicehustling), a trade run from the phone.
+
+**Garages in Homestead work.** Before, you could buy one, but it said «0 of 0 spaces», was not on the map and did not open.
 
 Also new:
-- Menus that fill the screen cost the game much less time per frame. This helps every mod.
-- Mods made with VISE 1.2.0 can run their scripts. Tested only with our own test plugin: tell us how yours goes.
-- **The mods page shows the version of each mod**, when the mod says it.
-- Mods that need a lot of memory, such as Homestead with its photos, now also use other free memory of the game. Before, running out of it closed the game.
-- Homestead now shows PlayStation buttons everywhere, also while decorating.
-- **Lua mods made for ViceHook** now find their `scripts` folder: see [any other mod](#any-other-mod). Tested only with our own test script.
-- Many more Windows functions, for mods that did not start without them.
-- New **Reset** button in the mods page, inside **Delete**. It clears the settings and progress of a mod and keeps the mod. The old files are moved to `/data/viceport/saves-old`.
-- If the game closes early twice in a row, VIModLoader tells you.
+- **Russian, Chinese, Japanese and Korean text** in mod menus. Before, those letters came out as «?».
+- Mods lose far fewer turns when the frame rate goes up and down, or with a menu open.
+- Long sounds, up to 2.5 MB, no longer freeze the mod when they start, as in SuperGTA's flight.
+- **VISE mods** can show notices, help, pages and pictures, and use the wallet and the bank. Tested only with our own scripts.
+- **`UiKit.dll` is built in**, for mods that draw their menus with it. We have not tried a mod that uses it yet.
+- Mods that need a lot of memory find more of it, and more mods that change the game's functions, as on PC, can do so.
+- It gets along better with Leonida Enhanced Edition.
+- **Apps that mods add to the phone have their own icon and name**, like the game's apps. They were blank.
+- The loader no longer closes when another app opens on the console.
+- To change to another version of VIModLoader, **always restart the console first**. We tried a way of doing it without a restart and it shut the console down two times out of three.
 
-From beta 0.34:
+**Thank you** to [rigid94](https://github.com/rigid94) (lost turns, garages, memory, building from source) and [HOTFIXEZ](https://github.com/HOTFIXEZ) (sounds, turns), whose pull requests are part of this version, to [StackOwOFlow](https://github.com/StackOwOFlow) for GTAmari, and to everyone who sent a log.
 
-**Fixes «This version of the game is not supported»**, the error beta 0.33 gave on some consoles with firmware **14.40** and **14.42**, with game versions **01.002.001** and **01.003.001**. If you got it, update.
-
-Also new: clearer **Turn on** / **Turn off** buttons on the mods page, and a notice when your mods are turned off.
+From beta 0.35: works with Homestead 0.5.3 and together with [OpenLeonidaMenu](#with-openleonidamenu), Lua mods made for ViceHook, the version of each mod on the mods page, and the **Reset** button.
 
 ## What you need
 
@@ -41,10 +42,10 @@ Also new: clearer **Turn on** / **Turn off** buttons on the mods page, and a not
 
 | Game version | Firmware | Status |
 |---|---|---|
-| 01.003.001 | 14.42 | our main console, tested with beta 0.35 |
+| 01.003.001 | 14.42 | our main console, tested with beta 0.36 |
 | 01.003.001 | 14.40 | a user got Kerosene running |
 | 01.002.001 | 14.42 | a user reports that beta 0.34 works |
-| 01.002.001 | 13.42 | our second console, tested with an earlier build of 0.35 |
+| 01.002.001 | 13.42 | our second console, tested with beta 0.36 |
 
 With any other game version the game opens without mods. Other firmwares have not been tried.
 
@@ -52,9 +53,9 @@ With any other game version the game opens without mods. Other firmwares have no
 
 1. **Close the game** and restart the console if another version of the loader is running.
 2. **Copy your mods** to `/data/GTAVI-MODS`, or to a `GTAVI-MODS` folder at the root of a USB drive. Copy the mod itself, not the zip or the whole download: see [which files to copy](#which-files-to-copy).
-3. **Send [`VImodloader-beta-0.35.elf`](release/VImodloader-beta-0.35.elf)** to port 9021, with your payload sender or from a computer:
+3. **Send [`VImodloader-beta-0.36.elf`](release/VImodloader-beta-0.36.elf)** to port 9021, with your payload sender or from a computer:
    ```sh
-   nc -w 5 YOUR_PS5_IP 9021 < VImodloader-beta-0.35.elf
+   nc -w 5 YOUR_PS5_IP 9021 < VImodloader-beta-0.36.elf
    ```
 4. **Wait for the notice** «Mods ready. You can open the game now.» if you use vehicle models. They are converted once: 534 models take about 70 seconds.
 5. **Open the game.** A notice lists the mods that are in. To open each one, see [buttons](#buttons).
@@ -88,7 +89,7 @@ A PC mod comes as a zip made for Windows. **The PS5 does not need all of it.** D
 > [!IMPORTANT]
 > **Most mods are a file and a folder with the same name.** Copy both, side by side. With only the `.asi` or `.dll`, the mod may open but without its pictures, texts or data.
 
-Pick your mod: [Kerosene](#kerosene) · [Homestead](#homestead) · [Fight Club VI](#fight-club-vi) · [VISE](#vise) · [SuperGTA](#supergta) · [VI Emotes](#vi-emotes) · [Real Vehicles Pack](#real-vehicles-pack) · [Any other mod](#any-other-mod)
+Pick your mod: [Kerosene](#kerosene) · [Homestead](#homestead) · [Fight Club VI](#fight-club-vi) · [VISE](#vise) · [SuperGTA](#supergta) · [VI Emotes](#vi-emotes) · [GTAmari](#gtamari) · [VICEHUSTLING](#vicehustling) · [Real Vehicles Pack](#real-vehicles-pack) · [Any other mod](#any-other-mod)
 
 Under each title is the version we tested. Newer ones may work too, but their files can be arranged differently.
 
@@ -128,14 +129,14 @@ On the VIModLoader page, the `FightClub` folder appears separately and says «Th
 
 #### VISE
 
-*Tested: 1.1.0.* It does nothing on its own: **SuperGTA and VI Emotes need it.** Download `VISE-Runner-Bundle-<version>-windows-x64.zip` from [its releases](https://github.com/letilav0/VISE/releases). You only need **one file** from it. Create the folders `VISE` and `plugins` on the console yourself:
+*Tested: 1.1.0.* It does nothing on its own: **SuperGTA, VI Emotes and VICEHUSTLING need it.** Download `VISE-Runner-Bundle-<version>-windows-x64.zip` from [its releases](https://github.com/letilav0/VISE/releases). You only need **one file** from it (VICEHUSTLING also needs [a folder](#vicehustling)). Create the folders `VISE` and `plugins` on the console yourself:
 
 | Inside the zip | Inside `/data/GTAVI-MODS` |
 |---|---|
 | `plugins/vise-luau.asi` | `VISE/plugins/vise-luau.asi` |
 | everything else | *not needed* |
 
-You only need it once, even if you use both mods.
+You only need it once, even if you use several of those mods.
 
 #### SuperGTA
 
@@ -155,6 +156,26 @@ You only need it once, even if you use both mods.
 |---|---|
 | `plugins/` | `VI-Emotes/plugins/` |
 | `scripts/` | `VI-Emotes/scripts/` |
+
+#### GTAmari
+
+*Tested: 0.1.2.* Download it from [its releases](https://github.com/StackOwOFlow/GTAmari/releases). It also needs `ViceLua.asi`, from [ViceHook](https://github.com/0x000NULL/vicehook). Create a folder called `GTAmari` on the console:
+
+| What | Inside `/data/GTAVI-MODS` |
+|---|---|
+| everything in its zip (`asi/`, `scripts/`, `vicemod.json`) | `GTAmari/` |
+| `ViceLua.asi`, from ViceHook | `GTAmari/mods/ViceLua.asi` |
+
+#### VICEHUSTLING
+
+*Tested: 1.7.1. Needs [VISE](#vise).* Download it from [its releases](https://github.com/Sylvester404/VICEHUSTLING/releases):
+
+| Inside the zip | Inside `/data/GTAVI-MODS` |
+|---|---|
+| `bin/plugins/` | `VICEHUSTLING/plugins/` |
+| `bin/scripts/` | `VICEHUSTLING/scripts/` |
+
+From the VISE zip it also needs the `scripts/lib` folder, whole: copy it to `VISE/scripts/lib/`.
 
 #### Real Vehicles Pack
 
@@ -217,6 +238,8 @@ Tested on a real console with the original files. **No mod is included**: get ea
 | **Fight Club VI** | full nights, with crowd and fights | lower frame rate; no cash prizes |
 | **SuperGTA** (needs VISE) | flying, laser, punches | |
 | **VI Emotes** (needs VISE) | emotes, alone and in a group | |
+| **GTAmari** | rolling things up, the counter, the timer and the camera; everything goes back when you turn it off | the very big ball has not been checked; your character moves in small jumps, as the mod does it |
+| **VICEHUSTLING** (needs VISE) | its phone app and its pages | the phone's lock screen shows for an instant when you open the app (it comes from the mod); buying, selling and houses only checked on a computer |
 | **Real Vehicles Pack** | its 534 models | some models have faults they also have on PC |
 
 **VISE** is needed by mods written as Luau scripts, and the loader tells you if it is missing. See [where to put it](#vise).
@@ -233,6 +256,8 @@ How to open each supported mod with the PS5 controller, once you are in the game
 | **Homestead** | On foot, **touchpad + Options** (the H key): press the touchpad in, keep it pressed and press Options. In 0.3.1 you can also hold **L3 + R3**, or use its row in Settings. **Since 0.4.0 that row is gone:** the author removed it |
 | **SuperGTA** | **R1 + D-pad up**. The first time, its menu opens by itself |
 | **VI Emotes** | Hold **D-pad left**, on foot |
+| **GTAmari** | **L1 + D-pad down**, to turn it on and off |
+| **VICEHUSTLING** | Its app on the phone, **TRAP** |
 | **Fight Club VI** | No button. After 10 PM in the game, go to one of its three places on the map and talk to Abel out front |
 | **Real Vehicles Pack** | No button. Its models replace the game's vehicles |
 

@@ -29,6 +29,7 @@ bool look_ped(const WorldRef& who);
 constexpr uint32_t kNoModel = (1u << 22) - 1;
 uint64_t look_model_of(const WorldRef& who);
 uint64_t look_model(uint64_t name, uint32_t* number);
+uint64_t look_name_of(uint32_t number);
 uint64_t look_pieces(uint32_t entity);
 void look_take_off(uint32_t entity, const uint32_t* categories, uint32_t count, uint8_t how);
 void look_take_off_item(uint32_t entity, uint32_t item, uint32_t how);

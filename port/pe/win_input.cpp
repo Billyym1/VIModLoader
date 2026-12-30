@@ -1,4 +1,5 @@
 #include "host_api.h"
+#include "vicehook.h"
 #include "win.h"
 #include "win_gdi.h"
 
@@ -12,6 +13,13 @@ int16_t GetAsyncKeyState(int vk) {
     if (vk == 0x10 || vk == 0xA0) return static_cast<int16_t>(window_shift() ? 0x8000 : 0);
     return static_cast<int16_t>(vk == 1 || vk == 2 ? window_mouse_button(vk) : host_key(static_cast<uint32_t>(vk)));
 }
+void* GetKeyboardLayout(uint32_t) { return reinterpret_cast<void*>(0x04090409ull); }
+uint32_t MapVirtualKeyW(uint32_t code, uint32_t how) {
+    constexpr uint32_t kToLetter = 2;
+    const char c = how == kToLetter ? letter_of(code) : 0;
+    return static_cast<uint8_t>(c >= 'a' && c <= 'z' ? c - 32 : c);
+}
+uint32_t MapVirtualKeyExW(uint32_t code, uint32_t how, void*) { return MapVirtualKeyW(code, how); }
 uint32_t SendInput(uint32_t, void*, int) { return set_error(kErrAccess), 0; }
 
 constexpr uint32_t kNotConnected = 1167;
@@ -48,7 +56,7 @@ void* SetClipboardData(uint32_t, void*) { return nullptr; }
 uint32_t DragQueryFileW(void*, uint32_t, wchar_t*, uint32_t) { return 0; }
 
 const Row kRows[] = {
-    VP_ROW(GetAsyncKeyState), VP_ROW_AS("GetKeyState", GetAsyncKeyState), VP_ROW(SendInput), VP_ROW(XInputGetState), VP_ROW(XInputSetState), VP_ROW(XInputGetCapabilities),
+    VP_ROW(GetAsyncKeyState), VP_ROW_AS("GetKeyState", GetAsyncKeyState), VP_ROW(SendInput), VP_ROW(GetKeyboardLayout), VP_ROW(MapVirtualKeyW), VP_ROW(MapVirtualKeyExW), VP_ROW(XInputGetState), VP_ROW(XInputSetState), VP_ROW(XInputGetCapabilities),
     VP_ROW(OpenClipboard), VP_ROW(CloseClipboard), VP_ROW(EmptyClipboard), VP_ROW(GetClipboardData), VP_ROW(SetClipboardData), VP_ROW(DragQueryFileW),
 };
 const Table kTable = table_of(kRows);

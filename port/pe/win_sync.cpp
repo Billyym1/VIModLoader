@@ -213,16 +213,6 @@ uint8_t TryAcquireSRWLockExclusive(uint64_t* lock) { return *lock ? 0 : (*lock =
 uint8_t TryAcquireSRWLockShared(uint64_t* lock) { return *lock & 1 ? 0 : (*lock += 2, 1); }
 void zero_word(uint64_t* word) { *word = 0; }
 
-bool once_settled(void* at) { return *static_cast<volatile uint64_t*>(at) != 1; }
-int InitOnceExecuteOnce(uint64_t* once, MsFn<int, uint64_t*, void*, void**> fn, void* given, void** context) {
-    if (*once == 1) thread_wait(&once_settled, once, kForever);
-    if (*once == 2) return 1;
-    *once = 1;
-    const bool ok = fn(once, given, context) != 0;
-    *once = ok ? 2 : 0;
-    return ok;
-}
-
 struct Critical { void* debug; int32_t locks, depth; uint64_t owner; void* semaphore; uint64_t spins; };
 static_assert(sizeof(Critical) == 40, "CRITICAL_SECTION");
 int critical_init(Critical* c) { return *c = {nullptr, -1, 0, 0, nullptr, 0}, 1; }
@@ -281,7 +271,7 @@ const Row kRows[] = {
     VP_ROW(FlsSetValue), VP_ROW(FlsGetValue), VP_ROW_AS("TlsAlloc", FlsAlloc), VP_ROW_AS("TlsFree", FlsFree),
     VP_ROW_AS("TlsSetValue", FlsSetValue), VP_ROW_AS("TlsGetValue", FlsGetValue), VP_ROW(InitializeSListHead),
     VP_ROW(InterlockedFlushSList), VP_ROW(AcquireSRWLockExclusive), VP_ROW(ReleaseSRWLockExclusive), VP_ROW(TryAcquireSRWLockExclusive), VP_ROW(TryAcquireSRWLockShared), VP_ROW_AS("InitializeSRWLock", zero_word),
-    VP_ROW_AS("InitializeConditionVariable", zero_word), VP_ROW_AS("InitOnceInitialize", zero_word), VP_ROW(InitOnceExecuteOnce), VP_ROW(CreateEventA),
+    VP_ROW_AS("InitializeConditionVariable", zero_word), VP_ROW_AS("InitOnceInitialize", zero_word), VP_ROW(CreateEventA),
     VP_ROW(AcquireSRWLockShared), VP_ROW(ReleaseSRWLockShared), VP_ROW_AS("SuspendThread", no_thread), VP_ROW_AS("ResumeThread", no_thread),
     VP_ROW(InitializeCriticalSection), VP_ROW(InitializeCriticalSectionAndSpinCount), VP_ROW(InitializeCriticalSectionEx),
     VP_ROW(EnterCriticalSection), VP_ROW(TryEnterCriticalSection), VP_ROW(LeaveCriticalSection), VP_ROW(DeleteCriticalSection),

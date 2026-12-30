@@ -4,6 +4,7 @@
 #include "../web/font.h"
 #include "gdip.h"
 #include "host_api.h"
+#include "vfs_disk.h"
 #include "win.h"
 
 extern "C" const uint8_t vp_letters_400[], vp_letters_600[], vp_letters_700[], vp_letters_narrow[], vp_letters_poster[];
@@ -75,6 +76,26 @@ uint32_t next(const Text& t, int* i) {
     const uint32_t c = static_cast<uint16_t>(t.s[(*i)++]);
     if (c - 0xd800 < 0x400 && *i < t.n && static_cast<uint16_t>(t.s[*i]) - 0xdc00u < 0x400) return 0x10000 + ((c - 0xd800) << 10) + (static_cast<uint16_t>(t.s[(*i)++]) - 0xdc00);
     return c;
+}
+void fetch_letters(const Text& t, const Font& f) {
+    for (int i = 0; i < t.n;) {
+        uint32_t want[VP_LETTERS_TOGETHER] = {};
+        int n = 0;
+        while (i < t.n && n < VP_LETTERS_TOGETHER) {
+            uint32_t one = 0;
+            bool again = false;
+            if (!web::font_lacks(next(t, &i), f.style, &one)) continue;
+            for (int k = 0; k < n; k++) again = again || want[k] == one;
+            if (!again) want[n++] = one;
+        }
+        if (!n) return;
+        const int file = disk_find(VP_LETTERS_NAME), ticket = file < 0 ? -1 : disk_ask(file, 0, VP_READ_MAX, want, sizeof want);
+        const void* got = nullptr;
+        if (file >= 0 && ticket < 0) return;
+        const int state = ticket < 0 ? -1 : disk_wait(ticket, &got);
+        for (int k = 0; k < n; k++) web::font_more(want[k], state == 1 ? reinterpret_cast<const VpLetter*>(static_cast<const char*>(got) + k * VP_LETTER_SIZE) : nullptr);
+        if (ticket >= 0 && state) disk_drop(ticket);
+    }
 }
 float width_of(uint32_t c, const Font& f) { return web::char_width(c, f.style); }
 float up_of(const Font& f) { return f.style.font * web::font_rise(f.style.cut).up; }
@@ -218,6 +239,41 @@ bool on_a_key(const Graphics& g, const Text& t, const Font& f, const RectF& box,
     return fabsf(mid.x - (k.x0 + k.x1) / 2) <= size / 2 && fabsf(mid.y - (k.y0 + k.y1) / 2) <= size / 2;
 }
 
+void write(Graphics& g, const Text& t, const Font& f, const Format& how, const RectF& box, float margin, float room, uint32_t color) {
+    Line lines[kLines];
+    const int count = lines_of(t, f, how, box.w > 0 && room <= 0 ? 0.01f : room, lines);
+    const float high = high_of(f), up = up_of(f);
+    const float spare = box.h - high * static_cast<float>(count);
+    float y = box.y + (how.line_align == 1 ? spare / 2 : how.line_align == 2 ? spare : 0);
+
+    const web::Matrix m = g.device();
+    const bool upright = m.upright() && m.a > 0 && m.d > 0;
+    const Ink ink{color, nullptr, nullptr};
+    int from = 0, to = 1 << 20;
+    if (upright && box.w > 0 && !(how.flags & kNoClip)) from = static_cast<int>(floorf(m.at(box.x, 0).x)), to = static_cast<int>(ceilf(m.at(box.x + box.w, 0).x));
+    web::fonts_trim();
+    for (int k = 0; k < count; k++, y += high) {
+        const Line& l = lines[k];
+        if (box.h > 0 && k > 0 && y >= box.y + box.h) break;
+        const float left = box.w > 0 || how.align == 0 ? margin : 0;
+        float x = box.x + (how.align == 1 ? (box.w - l.width) / 2 : how.align == 2 ? box.w - l.width - left : left);
+        for (int i = l.from; i < l.to || (i == l.to && l.dots);) {
+            const bool dots = i >= l.to;
+            const uint32_t c = dots ? (i++, kDots) : next(t, &i);
+            if (upright) {
+                const web::Pt at = m.at(x, y + up);
+                const float line = floorf(at.y / g.zoom + 0.5f) * g.zoom;
+                if (const web::Mask* const letter = web::glyph(c, f.style, m.a, m.d, at.x)) paint(g, *letter, static_cast<int>(floorf(at.x)), static_cast<int>(line), ink, false, from, to);
+            } else {
+                web::Path p;
+                web::glyph_path(c, f.style, m.then({1, 0, 0, 1, x, y + up}), &p);
+                fill(g, p, ink, false);
+            }
+            x += width_of(c, f);
+            thread_breathe();
+        }
+    }
+}
 int GdipDrawString(void* h, const wchar_t* s, int n, void* font, const RectF* box, void* format, void* brush) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
     const Font* f = as<Font>(font, Is::Font);
@@ -226,6 +282,7 @@ int GdipDrawString(void* h, const wchar_t* s, int n, void* font, const RectF* bo
     if (!g || !f || !b || !s || !box) return kBadParameter;
     const Format& how = given ? *given : kPlain;
     const Text mine = text_from(s, n);
+    fetch_letters(mine, *f);
     const bool key = on_a_key(*g, mine, *f, *box, b->color);
     const Shown shown(mine, key);
     const Text& t = shown.t;
@@ -240,43 +297,11 @@ int GdipDrawString(void* h, const wchar_t* s, int n, void* font, const RectF* bo
         for (int i = 0; i < t.n;) wide += width_of(next(t, &i), *f);
         if (wide > room && box->w < 2.5f * f->style.font) {
             web::fonts_trim();
-            draw_key(*g, t, *f, *box, {multiplied(b->color), nullptr, nullptr});
+            on_both(g, [&](Graphics& on) { draw_key(on, t, *f, *box, {multiplied(b->color), nullptr, nullptr}); });
             return kOk;
         }
     }
-    Line lines[kLines];
-    const int count = lines_of(t, *f, how, box->w > 0 && room <= 0 ? 0.01f : room, lines);
-    const float high = high_of(*f), up = up_of(*f);
-    const float spare = box->h - high * static_cast<float>(count);
-    float y = box->y + (how.line_align == 1 ? spare / 2 : how.line_align == 2 ? spare : 0);
-
-    const web::Matrix m = g->device();
-    const bool upright = m.upright() && m.a > 0 && m.d > 0;
-    const Ink ink{multiplied(b->color), nullptr, nullptr};
-    int from = 0, to = 1 << 20;
-    if (upright && box->w > 0 && !(how.flags & kNoClip)) from = static_cast<int>(floorf(m.at(box->x, 0).x)), to = static_cast<int>(ceilf(m.at(box->x + box->w, 0).x));
-    web::fonts_trim();
-    for (int k = 0; k < count; k++, y += high) {
-        const Line& l = lines[k];
-        if (box->h > 0 && k > 0 && y >= box->y + box->h) break;
-        const float left = box->w > 0 || how.align == 0 ? margin : 0;
-        float x = box->x + (how.align == 1 ? (box->w - l.width) / 2 : how.align == 2 ? box->w - l.width - left : left);
-        for (int i = l.from; i < l.to || (i == l.to && l.dots);) {
-            const bool dots = i >= l.to;
-            const uint32_t c = dots ? (i++, kDots) : next(t, &i);
-            if (upright) {
-                const web::Pt at = m.at(x, y + up);
-                const float line = floorf(at.y + 0.5f);
-                if (const web::Mask* const letter = web::glyph(c, f->style, m.a, m.d, at.x)) paint(*g, *letter, static_cast<int>(floorf(at.x)), static_cast<int>(line), ink, false, from, to);
-            } else {
-                web::Path p;
-                web::glyph_path(c, f->style, m.then({1, 0, 0, 1, x, y + up}), &p);
-                fill(*g, p, ink, false);
-            }
-            x += width_of(c, *f);
-            thread_breathe();
-        }
-    }
+    on_both(g, [&](Graphics& on) { write(on, t, *f, how, *box, margin, room, multiplied(b->color)); });
     return kOk;
 }
 int GdipMeasureString(void* h, const wchar_t* s, int n, void* font, const RectF* box, void* format, RectF* out, int* fitted, int* line_count) {
@@ -284,6 +309,7 @@ int GdipMeasureString(void* h, const wchar_t* s, int n, void* font, const RectF*
     const Format* const given = as<Format>(format, Is::Format);
     if (!as<Graphics>(h, Is::Graphics) || !f || !s || !box || !out) return kBadParameter;
     const Format& how = given ? *given : kPlain;
+    fetch_letters(text_from(s, n), *f);
     const Shown shown(text_from(s, n));
     const Text& t = shown.t;
     const float margin = f->style.font * kMargin;

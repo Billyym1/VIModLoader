@@ -3,6 +3,7 @@
 #include "gamestore.h"
 #include "host_api.h"
 #include "win_files.h"
+#include "win_hid.h"
 
 namespace vp {
 namespace pe {
@@ -54,6 +55,7 @@ struct Keep {
 
 void* CreateFileW(const wchar_t* name, uint32_t access, uint32_t, void*, uint32_t how, uint32_t, void*) {
     void* const bad = reinterpret_cast<void*>(kBadHandle);
+    if (hid_is_path(name)) return hid_open();
     char path[kVfsName];
     if (!to_local(name, path)) return bad;
     const uint32_t what = attributes_of(path);
@@ -153,6 +155,7 @@ uint32_t RtlNtStatusToDosError(uint32_t s) {
 }
 int ReadFile(void* h, void* out, uint32_t n, uint32_t* done, Overlapped* o) {
     uint64_t got;
+    if (hid_read(h, out, n, &got)) return done ? (*done = static_cast<uint32_t>(got)) : 0, answer(true, kErrNone);
     const uint32_t s = read_file(h, out, n, o ? &o->offset : nullptr, &got);
     if (done) *done = static_cast<uint32_t>(got);
     return answer(s == kStatusOk || (s == kStatusEnd && !o), RtlNtStatusToDosError(s));

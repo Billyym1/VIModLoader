@@ -4,7 +4,7 @@
 namespace vp {
 namespace ui {
 
-constexpr int kExtraMax = 2600;
+constexpr int kExtraMax = 4500;
 
 struct ExtraGame {
     uint64_t draw_one, blocks, active;

@@ -21,9 +21,13 @@ bool clock_install(const ClockNatives& n);
 
 uint32_t clock_ms();
 bool clock_gate();
+bool clock_worth_waiting();
+bool clock_wants_ears();
+void clock_heard(void* ctx);
 bool clock_new_frame();
 int32_t clock_thread();
 bool clock_stands_in();
+bool clock_needs_own();
 void clock_turn_over();
 ClockStats clock_stats();
 

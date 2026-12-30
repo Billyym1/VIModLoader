@@ -6,6 +6,8 @@
 #include "host_api.h"
 #include "pc_code.h"
 #include "pcimage.h"
+#include "vise_gameui.h"
+#include "vise_log.h"
 #include "vise_natives.h"
 #include "win.h"
 
@@ -84,7 +86,9 @@ void remember(vise_log_level_t level, const char* text, size_t size) {
 }
 void say(vise_log_level_t level, const char* text, size_t size) {
     static const char* const kNames[] = {"trace", "debug", "info", "aviso", "error"};
+    static const char* const kFileNames[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR"};
     remember(level, text, size);
+    vise_log_line(kFileNames[level], text, size);
     logf("[vise] %s: %.*s", kNames[level], static_cast<int>(size > 900 ? 900 : size), text);
 }
 VISE_CALL void host_log_line(void*, vise_log_level_t level, vise_str_view_t m) {
@@ -384,10 +388,17 @@ bool init(Plugin& p) {
     if (s != VISE_OK) return logf("[vise] %s no arranca: %s", p.name, vise_status_name(s)), false;
     logf("[vise] %s en marcha: %.*s %.*s", p.name, static_cast<int>(info.name.data ? info.name.len : 0), info.name.data ? info.name.data : "",
          static_cast<int>(info.version.data ? info.version.len : 0), info.version.data ? info.version.data : "");
+    static const char kLoaded[] = "loaded plugin ";
+    char line[sizeof kLoaded + 64];
+    size_t n = strlen(p.name);
+    if (n > sizeof line - sizeof kLoaded) n = sizeof line - sizeof kLoaded;
+    memcpy(line, kLoaded, sizeof kLoaded - 1), memcpy(line + sizeof kLoaded - 1, p.name, n);
+    vise_log_line("INFO", line, sizeof kLoaded - 1 + n);
     return true;
 }
 void run() {
     if (!thread_enter(thread_game())) return logf("[vise] no arranca: no se puede poner gs:");
+    vise_log_start();
     if (const auto keys = vicehook_fn<void, void*>("keyboardHandlerRegister")) keys(reinterpret_cast<void*>(&Ms<&on_key>::call));
     for (int i = 0; i < g_plugin_count; i++) {
         Plugin& p = g_plugins[i];
@@ -399,6 +410,7 @@ void run() {
     const auto luau_ui = luau_export<MsFn<vise_status_t, int>>("vise_luau_dispatch_ui");
     if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_ui_bridge")) bridge(vise_luau_bridge());
     if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_anim_pose_bridge")) bridge(vise_pose_table());
+    if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_gameui_bridge")) bridge(vise_gameui_table());
     if (const auto watch = luau_export<MsFn<vise_status_t, vise_str_view_t>>("vise_luau_watch_directory")) {
         static constexpr char kScripts[] = "C:\\VicePort\\scripts";
         const vise_status_t s = watch({kScripts, sizeof kScripts - 1});
@@ -406,6 +418,8 @@ void run() {
         logf("[vise] guiones de scripts/: %s", vise_status_name(s));
     }
     for (;; thread_yield(0), g_frames++) {
+        vise_log_frame();
+        vise_gameui_frame();
         deliver_queued();
         ticks();
         hud(luau_ui);
@@ -429,6 +443,13 @@ int core_no_reload(const char*) { return 0; }
 uint32_t core_no_reloadable() { return 0; }
 int core_pad_fallback() { return 0; }
 int core_no_startup() { return 0; }
+int core_gameui(void* out, uint32_t size) {
+    const ViseGameUi* const t = vise_gameui_table();
+    if (!out || size < sizeof t->size) return 0;
+    const uint32_t given = size < t->size ? size : t->size;
+    memcpy(out, t, given), memcpy(out, &given, sizeof given);
+    return 1;
+}
 int core_no_table(void*, uint32_t) { return 0; }
 const Row kCoreRows[] = {
     VP_ROW_AS("vise_core_bootstrap", core_already), VP_ROW_AS("vise_core_bootstrap_utf8", core_already), VP_ROW_AS("vise_core_shutdown", core_nothing),
@@ -436,7 +457,7 @@ const Row kCoreRows[] = {
     VP_ROW_AS("vise_core_game_input_fallback_mode", core_pad_fallback), VP_ROW_AS("vise_core_note_game_input_fallback_suppressed", core_nothing),
     VP_ROW_AS("vise_core_set_input_capture", core_nothing), VP_ROW_AS("vise_core_set_game_image", core_nothing), VP_ROW_AS("vise_core_notify_phase2_v1", core_no_startup),
     VP_ROW_AS("vise_core_get_native_tracer_bridge", core_no_table),
-    VP_ROW_AS("vise_core_get_reloadable_plugin_count", core_no_reloadable), VP_ROW_AS("vise_core_get_gameui_api", core_no_table),
+    VP_ROW_AS("vise_core_get_reloadable_plugin_count", core_no_reloadable), VP_ROW_AS("vise_core_get_gameui_api", core_gameui),
     VP_ROW_AS("vise_core_get_ui_bridge", core_no_table), VP_ROW_AS("vise_core_get_weapon_tuning_api_v1", core_no_table),
     VP_ROW_AS("vise_core_get_vehicle_durability_api_v1", core_no_table), VP_ROW_AS("vise_core_get_timecycle_api_v1", core_no_table),
     VP_ROW_AS("vise_core_get_story_script_api_v1", core_no_table), VP_ROW_AS("vise_core_get_modshop_api_v1", core_no_table),

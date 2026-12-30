@@ -117,7 +117,7 @@ int place() {
 }
 
 uint64_t program(uint64_t) {
-    while (clock_stands_in())
+    while (clock_needs_own())
         if (!thread_yield(0)) return 0;
     const uint64_t real = script_program();
     if (!real || place() < 0 || spawn_slots_free() == 0) return 0;
@@ -170,6 +170,11 @@ void* pc_script_install(uint64_t image) {
     return &g_block;
 }
 
+void* pc_script_first() {
+    static Block first;
+    first.heap = g_block.heap;
+    return &first;
+}
 uint64_t pc_script_call(PcCall which) {
     switch (which) {
     case PcCall::ScriptProgram: return reinterpret_cast<uint64_t>(&Ms<&program>::call);

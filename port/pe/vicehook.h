@@ -56,6 +56,11 @@ bool entity_there(WorldRef e);
 inline bool same_entity(const WorldRef& a, const WorldRef& b) { return a.a == b.a && a.b == b.b; }
 WorldRef player();
 
+int texture_open(const char* path);
+void hide_pad(uint32_t mask);
+VP_MS int pad_state(void* out);
+char letter_of(uint32_t vk);
+
 bool input_owned();
 bool input_withheld(const void* address);
 

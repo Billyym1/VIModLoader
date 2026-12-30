@@ -1,6 +1,9 @@
 #include "events.h"
 
+#include <stdint.h>
 #include <string.h>
+
+#include "outside.h"
 
 namespace vp {
 namespace {
@@ -11,14 +14,28 @@ struct Subscriber {
     EventHandler handler;
     void* ctx;
 };
-struct Event {
-    char name[kEventName];
-    char json[kEventText];
-};
+struct Event { uint32_t at, size, json; };
 
 Subscriber g_subs[kEventSubscribers];
 Event g_queue[kEventQueue];
 int g_head, g_count, g_last_id;
+#ifdef VP_STACKS_OUTSIDE
+char* g_room;
+bool room_ready() { return g_room || (g_room = static_cast<char*>(malloc(kEventRoom))); }
+#else
+char g_room[kEventRoom];
+bool room_ready() { return true; }
+#endif
+
+int64_t place_for(size_t n) {
+    if (n > kEventRoom) return -1;
+    if (!g_count) return 0;
+    const Event& last = g_queue[(g_head + g_count - 1) % kEventQueue];
+    const size_t first = g_queue[g_head].at, end = last.at + last.size;
+    if (last.at < first) return end + n <= first ? static_cast<int64_t>(end) : -1;
+    if (end + n <= kEventRoom) return static_cast<int64_t>(end);
+    return n <= first ? 0 : -1;
+}
 
 bool name_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ':' || c == '.' || c == '-';
@@ -59,21 +76,26 @@ bool event_unsubscribe(int id) {
 
 bool event_emit(const char* name, const char* json) {
     const char* text = json ? json : "null";
-    if (!good_name(name) || strlen(text) >= kEventText || g_count == kEventQueue) return false;
-    Event& e = g_queue[(g_head + g_count++) % kEventQueue];
-    strncpy(e.name, name, kEventName);
-    strncpy(e.json, text, kEventText);
+    if (!good_name(name) || g_count == kEventQueue) return false;
+    const size_t named = strlen(name) + 1, size = strlen(text) + 1;
+    if (size > kEventText) return false;
+    const int64_t at = room_ready() ? place_for(named + size) : -1;
+    if (at < 0) return false;
+    memcpy(g_room + at, name, named);
+    memcpy(g_room + at + named, text, size);
+    g_queue[(g_head + g_count++) % kEventQueue] = {static_cast<uint32_t>(at), static_cast<uint32_t>(named + size), static_cast<uint32_t>(named)};
     return true;
 }
 
 void events_frame() {
     for (int left = g_count; left > 0; left--) {
         const Event e = g_queue[g_head];
-        g_head = (g_head + 1) % kEventQueue;
-        g_count--;
+        const char* const name = g_room + e.at;
         const int last = g_last_id;
         for (Subscriber& s : g_subs)
-            if (s.id && s.id <= last && (any(s.name) || strcmp(s.name, e.name) == 0)) s.handler(e.name, e.json, s.ctx);
+            if (s.id && s.id <= last && (any(s.name) || strcmp(s.name, name) == 0)) s.handler(name, name + e.json, s.ctx);
+        g_head = (g_head + 1) % kEventQueue;
+        g_count--;
     }
 }
 

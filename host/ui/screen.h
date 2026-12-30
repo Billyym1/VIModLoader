@@ -7,7 +7,7 @@
 namespace vp {
 namespace ui {
 
-constexpr size_t kMaxElems = 2216;
+constexpr size_t kMaxElems = 4112;
 constexpr size_t kTextMax = 112;
 
 struct Rgba {

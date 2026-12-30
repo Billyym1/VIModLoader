@@ -65,6 +65,10 @@ struct Known { uint32_t rva, size; };
 constexpr int kKnownMax = 320;
 Known g_known[kKnownMax];
 int g_known_count;
+struct Shown { uint32_t rva, size; uint64_t at; };
+constexpr int kShownMax = 32;
+Shown g_shown[kShownMax];
+int g_shown_count;
 constexpr int kCodePages = 256;
 uint32_t g_code[kCodePages];
 int g_code_count;
@@ -106,6 +110,13 @@ void pc_known(uint32_t rva, uint32_t size) {
     if (g_known_count < kKnownMax) g_known[g_known_count++] = {rva, size};
 }
 
+void pc_shown(uint32_t rva, uint32_t size, uint64_t at) {
+    int i = 0;
+    while (i < g_shown_count && g_shown[i].rva != rva) i++;
+    if (i == kShownMax) return;
+    g_shown[i] = {rva, size, at};
+    if (i == g_shown_count) g_shown_count++;
+}
 void pc_code_page(uint32_t rva) {
     if (g_code_count < kCodePages) g_code[g_code_count++] = rva;
 }
@@ -123,6 +134,8 @@ uint64_t pc_translate(uint64_t address, uint64_t n) {
     if (g_has_header && inside(rva, n, 0, kHeaderSize)) return address;
     if (inside(rva, n, kPcDoorTable, kDoorTableSize)) return VP_DOOR_TABLE + (rva - kPcDoorTable);
     if (rva == kPcObjectPool && n == sizeof(uint64_t)) return object_pool();
+    for (int i = 0; i < g_shown_count; i++)
+        if (inside(rva, n, g_shown[i].rva, g_shown[i].size)) return g_shown[i].at + (rva - g_shown[i].rva);
     for (int i = 0; g_placed && i < g_known_count; i++)
         if (inside(rva, n, g_known[i].rva, g_known[i].size)) return address;
     return 0;

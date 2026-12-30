@@ -37,6 +37,7 @@
 #include "modprepare.h"
 #include "modneeds.h"
 #include "gamefiles.h"
+#include "letters.h"
 #include "modpage.h"
 #include "screen/screen_serve.h"
 #include "tile.h"
@@ -75,25 +76,26 @@ _Static_assert(HOOK_LOGO == HOOK_WATCH + VP_WATCHES && HOOKS * HOOK_STEP <= NEAR
 #define NEAR_GAME 0x80000000ull
 static uint64_t base_glob = 0;
 
-static int find_process(const char* name, size_t letters) {
+static int find_process(const char* name, size_t letters, int kept) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t n = 0;
-    if (sysctl(mib, 4, 0, &n, 0, 0) || !n) { perror("sysctl tam"); return -1; }
+    if (GAME_SYSCTL(mib, 4, 0, &n, 0, 0) || !n) { perror("sysctl tam"); return -1; }
     uint8_t* buf = malloc(n);
     if (!buf) return -1;
-    if (sysctl(mib, 4, buf, &n, 0, 0)) { perror("sysctl procs"); free(buf); return -1; }
+    if (GAME_SYSCTL(mib, 4, buf, &n, 0, 0)) { perror("sysctl procs"); free(buf); return -1; }
     int pid = -1;
     for (size_t off = 0; off + 128 < n;) {
         struct kinfo_proc* k = (struct kinfo_proc*)(buf + off);
         if (!k->ki_pid) break;
         if (k->ki_structsize == 0) break;
-        if (strncmp(k->ki_comm, name, letters) == 0) { pid = k->ki_pid; break; }
+        if (strncmp(k->ki_comm, name, letters) == 0 && (pid < 0 || k->ki_pid == kept)) pid = k->ki_pid;
         off += (size_t)k->ki_structsize;
     }
     free(buf);
     return pid;
 }
-static int find_game(void) { return find_process("eboot.bin", sizeof "eboot.bin"); }
+static int g_done = -1;
+static int find_game(void) { return find_process("eboot.bin", sizeof "eboot.bin", g_done); }
 
 static uint64_t now_ms(void) {
     struct timespec t;
@@ -524,6 +526,7 @@ static int start_host(int pid, uint64_t base, const struct Data* data, const str
             mods = WAITING, base_glob = base;
             printf("la capa ya esta dentro, a los %llu ms de abrirse el juego: los archivos sueltos se ponen desde ahora\n", (unsigned long long)(now_ms() - g_born));
             if (h->frame_hook && !g_only_data) hook_logo(pid, base, h);
+            if (h->frame_hook) printf("imagenes de los mods en la interfaz: %s\n", pictures_on(pid, base) ? "no pude, sus apps salen con el icono gris" : "puestas");
             if (h->frame_hook && g_only_data) printf("logo de la pausa: %s\n", logo_on(pid, base) ? "no pude, se queda el del juego" : "puesto por datos");
             if (h->frame_hook && g_only_data) printf("filas de los mods en los menus: %s\n", menu_on(pid, base) ? "no pude, no se sabra cuando se eligen" : "se sabra cuando se eligen");
         }
@@ -777,6 +780,7 @@ static int read_mods(int pid) {
     if (prepare_look(roots, count, 0) == PREPARE_MISSING) notice("VIModLoader: there are new models to prepare. Close the game and wait for the notice.");
     if (box_game(pid, game, sizeof game)) game_files(&s, game);
     else printf("del juego: no encuentro su carpeta\n"), box_tell(pid);
+    letters_note(&s);
     tell_needs(roots, count);
     mods_gather(&s, roots, count);
     const int mods = s.mods, images = mods ? mods_images(&s, ASSETS_PATH) : 0, all = mods + s.loose;
@@ -896,8 +900,37 @@ static int only_loader(void) {
     a.sin_family = AF_INET;
     a.sin_port = htons(LOCK_PORT);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return bind(s, (struct sockaddr*)&a, sizeof a) == 0 && listen(s, 1) == 0;
+    if (bind(s, (struct sockaddr*)&a, sizeof a) == 0 && listen(s, 1) == 0) return 1;
+    close(s), g_door = -1;
+    return 0;
 }
+
+#ifdef MODS_FOLDER
+static void step_aside(void) {
+    if (g_relief < 0 || g_data_shown || !manage_pause()) return;
+    manage_resume();
+    printf("otro cargador toma el sitio: este se queda dormido\n");
+    manage_stop();
+    disk_clear();
+    free(g_from_folder.pack), g_from_folder.pack = 0;
+    close(g_door);
+    if (g_say) say_keep(), fclose(g_say), g_say = 0;
+    kernel_rest();
+    handover_reply(g_relief, HANDOVER_YES);
+    for (;;) sleep(60);
+}
+#define TAKE_TRIES 50
+#define TAKE_MS 100
+static int take_over(void) {
+    const enum HandoverSaid said = handover_ask(LOCK_PORT, VP_BUILD);
+    for (int i = 0; said == HANDOVER_YES && i < TAKE_TRIES; i++, usleep(TAKE_MS * 1000)) if (only_loader()) return 1;
+    notice("%s", said == HANDOVER_SAME ? "VIModLoader is already running."
+               : said == HANDOVER_GAME ? "Another version of VIModLoader is running.\nClose the game first, then send this one again."
+               : said == HANDOVER_OLD  ? "An older VIModLoader is already running.\nRestart the PS5 to use this one."
+                                       : "Another version of VIModLoader is running and it is busy.\nTry again in a moment, or restart the PS5.");
+    return 0;
+}
+#endif
 
 static void print_counters(int pid) {
     uint64_t d[4], f[3];
@@ -1031,7 +1064,7 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
 #ifdef MODS_FOLDER
     kernel_rest();
-    if (!only_loader()) { notice("VIModLoader is already running."); page_knock(LOCK_PORT); return 1; }
+    if (!only_loader() && !take_over()) return 1;
     mkdir(MODS_HOME, 0777);
     say_open();
     printf("consola: firmware %08x, cargador " VIMODLOADER "\n", kernel_get_fw_version());
@@ -1061,10 +1094,10 @@ int main(void) {
 #ifdef MODS_FOLDER
     say_keep();
 #endif
-    int done = -1, gave_up = -1;
+    int gave_up = -1;
     int seen = -1, entering = 0;
     int strange = 0, idle = 0;
-    for (;; done > 0 && done == seen ? wait_and_serve(done) : wait_for_game(seen, entering)) {
+    for (;; g_done > 0 && g_done == seen ? wait_and_serve(g_done) : wait_for_game(seen, entering)) {
         const int pid = find_game();
         const int fresh = pid != seen;
         seen = pid, entering = 0;
@@ -1074,9 +1107,10 @@ int main(void) {
 #endif
         if (pid < 0) {
             if (!idle++) disk_let_go(), printf("sin juego\n");
-            done = -1;
+            g_done = -1;
 #ifdef MODS_FOLDER
             hide_data();
+            step_aside();
             prepare_turn();
 #endif
             continue;
@@ -1084,14 +1118,14 @@ int main(void) {
         idle = 0;
         if (fresh) strange = 0;
         if (pid == gave_up) continue;
-        if (pid == done) {
+        if (pid == g_done) {
             print_log(pid);
             sync_files(pid);
             print_counters(pid);
 #ifdef MODS_FOLDER
             if (now_ms() - g_born >= STARTS_GOOD_MS) starts_good();
 #endif
-            if (!hook_present(pid)) { printf("hook perdido, reinstalo\n"); done = -1; }
+            if (!hook_present(pid)) { printf("hook perdido, reinstalo\n"); g_done = -1; }
             continue;
         }
         if (fresh) printf("juego nuevo, pid %d\n", pid), g_game = 0;
@@ -1106,13 +1140,13 @@ int main(void) {
         starts_begin();
 #endif
         const int st = install(pid);
-        if (st == INSTALLED) done = pid;
+        if (st == INSTALLED) g_done = pid;
         else if (st == GIVE_UP) gave_up = pid;
         else if (++strange == STRANGE_LIMIT) {
             printf("%s: lo dejo\n", g_slots_taken ? "las casillas de los guiones siguen ocupadas" : "no reconozco este juego");
             gave_up = pid;
             if (find_game() == pid) tell_taken();
         }
-        if (done == pid || (gave_up == pid && strange < STRANGE_LIMIT && find_game() == pid)) announce(st);
+        if (g_done == pid || (gave_up == pid && strange < STRANGE_LIMIT && find_game() == pid)) announce(st);
     }
 }

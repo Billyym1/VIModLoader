@@ -1,3 +1,4 @@
+#include "fine_bits.h"
 #include "host_api.h"
 #include "win.h"
 #include "win_cursor.h"
@@ -217,7 +218,7 @@ int GetClassNameW(void* h, wchar_t* out, int cap) {
 uint32_t GetWindowThreadProcessId(void* h, uint32_t* process) {
     const Window* const w = need(h);
     if (!w) return 0;
-    if (process) *process = 1;
+    if (process) *process = kProcessId;
     return w == &g_game ? thread_game()->id : w->thread;
 }
 void* GetForegroundWindow() { return find(g_front) ? g_front : &g_game; }
@@ -251,6 +252,7 @@ int64_t SetWindowLongPtrW(void* h, int what, int64_t v) {
     return before;
 }
 int32_t GetWindowLongW(void* h, int what) { return static_cast<int32_t>(GetWindowLongPtrW(h, what)); }
+int32_t SetWindowLongW(void* h, int what, int32_t v) { return static_cast<int32_t>(SetWindowLongPtrW(h, what, v)); }
 int64_t CallWindowProcW(Proc proc, void* h, uint32_t what, uint64_t w, int64_t l) { return proc ? proc(h, what, w, l) : 0; }
 
 Prop* prop_of(const Window* w, const wchar_t* name) {
@@ -306,7 +308,12 @@ int UpdateLayeredWindow(void* h, void*, const int32_t* at, const int32_t* size, 
     for (int i = 0; w->visible && i < kTurns && host_surface_pending(surface); i++)
         if (!thread_yield(0)) break;
     if (!w->used || w->surface != surface) return answer(false, kErrBadWindow);
-    const bool ok = host_surface_put(surface, b.px + static_cast<int64_t>(y) * b.stride + x, w->w, w->h, b.stride, &thread_breathe);
+    Bits fine;
+    const bool page = window_in_charge() && g_front->surface >= 0;
+    const int k = !page && fine_same(b, &fine) ? kFine : 1;
+    const Bits& show = k > 1 ? fine : b;
+    const bool ok = host_surface_put(surface, show.px + static_cast<int64_t>(y) * k * show.stride + x * k, w->w * k, w->h * k, show.stride, &thread_breathe);
+    if (k > 1) fine_release(fine);
     if (ok && w == g_front) thread_paints();
     static int left = 60;
     uint32_t took;
@@ -576,7 +583,7 @@ const Row kRows[] = {
     VP_ROW(SetWindowsHookExW), VP_ROW(UnhookWindowsHookEx), VP_ROW(CallNextHookEx),
     VP_ROW(IsWindow), VP_ROW(IsWindowVisible), VP_ROW(IsIconic), VP_ROW(ShowWindow), VP_ROW(SetWindowPos), VP_ROW(GetClientRect), VP_ROW(GetWindowRect),
     VP_ROW(ClientToScreen), VP_ROW(ScreenToClient), VP_ROW(EnumWindows), VP_ROW(GetClassNameW), VP_ROW(GetWindowThreadProcessId), VP_ROW(GetForegroundWindow),
-    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(FindWindowExW),
+    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(SetWindowLongW), VP_ROW(FindWindowExW),
     VP_ROW(GetWindowRgn), VP_ROW(SetWindowRgn), VP_ROW(EqualRect), VP_ROW(GetMessageTime), VP_ROW(SetThreadDpiAwarenessContext), VP_ROW(GetGUIThreadInfo),
     VP_ROW(MonitorFromWindow), VP_ROW(GetMonitorInfoW),
     VP_ROW(GetPropW), VP_ROW(SetPropW), VP_ROW(RemovePropW), VP_ROW(SetLayeredWindowAttributes), VP_ROW(UpdateLayeredWindow), VP_ROW(UpdateLayeredWindowIndirect),

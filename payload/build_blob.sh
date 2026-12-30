@@ -17,6 +17,7 @@ FLAGS="--target=x86_64-unknown-freebsd -std=c++17 -O2 -fPIC -fvisibility=hidden 
  -DVP_MOD_SOURCE=\"$MOD\" -I$VP/payload/blob/inc -I$VP/payload/blob -I$VP/port/rt -I$VP/host/core -I$VP/host/ui -I$GAME/template/ps5 -I$GAME -I$VP/game/common -I$VP/mods/template/SDK/inc -I$VP/tools/shim"
 
 [ -z "${PORT:-}" ] || FLAGS="$FLAGS -DVP_STACKS_OUTSIDE -DVP_HAS_WIN32"
+[ "${PORT:-}" != dll ] || FLAGS="$FLAGS -DVP_HAS_PE"
 for f in "$VP"/host/core/*.cpp "$VP"/host/ui/*.cpp "$VP"/payload/blob/*.cpp; do
   case "$f" in *test*|*lock_scan*) continue;; esac
   $CLANG $FLAGS -c "$f" -o "$OUT/$(basename "${f%.cpp}").o"

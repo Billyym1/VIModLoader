@@ -11,7 +11,7 @@ namespace vp {
 namespace {
 
 VfsFile g_files[kVfsFiles];
-char g_forget[kVfsName];
+char g_forget[kVfsName], g_forget_file[kVfsName];
 uint32_t g_writes;
 
 bool normalize(const char* path, char out[kVfsName]) {
@@ -31,6 +31,7 @@ void begin(VfsFile* f) { __atomic_store_n(&f->changing, 1u, __ATOMIC_SEQ_CST); }
 void ready(VfsFile* f) { __atomic_store_n(&f->changing, 0u, __ATOMIC_SEQ_CST); }
 void count_change(VfsFile* f) {
     if (g_forget[0] && !strncmp(f->name, g_forget, strlen(g_forget))) return;
+    if (g_forget_file[0] && !strcmp(f->name, g_forget_file)) return;
     __atomic_store_n(&f->version, ++g_writes, __ATOMIC_RELEASE);
 }
 void touched(VfsFile* f) {
@@ -134,6 +135,11 @@ void vfs_forget(const char* folder) {
     normalize(folder, g_forget);
     for (VfsFile& f : g_files)
         if (g_forget[0] && !strncmp(f.name, g_forget, strlen(g_forget))) __atomic_store_n(&f.version, 0u, __ATOMIC_RELEASE);
+}
+
+void vfs_forget_file(const char* path) {
+    if (!normalize(path, g_forget_file)) return;
+    if (VfsFile* const f = find(g_forget_file)) __atomic_store_n(&f->version, 0u, __ATOMIC_RELEASE);
 }
 
 const VfsFile* vfs_find(const char* path) {

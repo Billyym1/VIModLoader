@@ -25,7 +25,7 @@ bool g_made, g_refused;
 bool pointer(uint64_t p) { return p >= 0x10000 && !(p >> 47); }
 template <class T> T at(uint64_t p) { T v; memcpy(&v, reinterpret_cast<const void*>(p), sizeof v); return v; }
 template <class T> void put(uint8_t* p, size_t off, T v) { memcpy(p + off, &v, sizeof v); }
-constexpr uint8_t kFormatBc1 = 71;
+constexpr uint8_t kFormatBc1 = 71, kFormatBc3 = 77;
 uint32_t side_of(int n) { return n < kOwnSmall || n == kOwnPlain ? 512 : 1024; }
 uint32_t bytes_of(int n) { return side_of(n) * side_of(n) / (n == kOwnPlain ? 2 : 1); }
 uint32_t name_of(int n) { return 1986002945u + static_cast<uint32_t>(n); }
@@ -56,6 +56,7 @@ bool make(uint64_t like) {
         put(o, kView, reinterpret_cast<uint64_t>(o) + kViewAt), put(o, kTexCard, reinterpret_cast<uint64_t>(g_cards[n]));
         put(o, kTexWidth, static_cast<uint16_t>(side)), put(o, kTexHeight, static_cast<uint16_t>(side)), put(o, kTexBytes, bytes_of(n));
         if (n == kOwnPlain) put(o, kTexFormat, kFormatBc1);
+        if (n >= kOwnLetters) put(o, kTexFormat, kFormatBc3);
         put(o, kTexPixels, uint64_t{0});
         g_names[n] = name_of(n), g_textures[n] = reinterpret_cast<uint64_t>(o);
     }
@@ -73,7 +74,7 @@ bool fill(int n) {
     if (!pixels) return false;
     memset(pixels, 0, bytes);
     tex_publish(pixels, bytes);
-    card_blocks(g_cards[n], reinterpret_cast<uint64_t>(pixels), side_of(n), n == kOwnPlain ? kCardBc1 : kCardBc7);
+    card_blocks(g_cards[n], reinterpret_cast<uint64_t>(pixels), side_of(n), n == kOwnPlain ? kCardBc1 : n >= kOwnLetters ? kCardBc3 : kCardBc7);
     tex_publish(g_cards[n], sizeof g_cards[n]);
     put(o, kTexPixels, reinterpret_cast<uint64_t>(pixels));
     return true;

@@ -1,9 +1,13 @@
 #include "host_api.h"
 #include "pc_camera.h"
+#include "pc_map.h"
 #include "pc_text.h"
+#include "pc_tick.h"
 #include "pc_world.h"
 #include "pcimage.h"
 #include "vicehook.h"
+#include "native_watch.h"
+#include "../../host/core/events.h"
 #include "../../host/core/tick.h"
 #include "../../host/core/savehold.h"
 
@@ -44,7 +48,10 @@ uint32_t g_next, g_count;
 void run_script() {
     if (g_next == g_count) return;
     Main const main = g_mains[g_next++ % kScripts];
-    if (thread_enter(thread_game())) main();
+    if (!thread_enter(thread_game())) return;
+    pc_tick_busy(reinterpret_cast<const void*>(main), 1);
+    main();
+    pc_tick_busy(reinterpret_cast<const void*>(main), -1);
 }
 void script_register(void*, Main main) {
     if (!main) return;
@@ -55,16 +62,16 @@ void script_register(void*, Main main) {
     logf("[pe] guion registrado");
 }
 void script_unregister(void*) {}
-void script_wait(uint32_t ms) { thread_yield(ms); }
+VP_MS void script_wait(uint32_t ms) {
+    const void* const who = thread_now() == thread_game() ? __builtin_return_address(0) : nullptr;
+    if (who) pc_tick_busy(who, -1);
+    thread_yield(ms);
+    if (who) pc_tick_busy(who, 1);
+}
 
 constexpr uint64_t kMostMemory = 64ull << 20;
 int mem_read(const void* from, void* to, uint64_t n) {
-    if (!to || n == 0 || n > kMostMemory) return 0;
-    const uint64_t at = pc_translate(reinterpret_cast<uint64_t>(from), n);
-    if (!at || !host_readable(at, n)) return 0;
-    memcpy(to, reinterpret_cast<const void*>(at), n);
-    pc_world_read(at, to, n);
-    return 1;
+    return to && n && n <= kMostMemory && pc_read(reinterpret_cast<uint64_t>(from), to, n);
 }
 int mem_write(void* to, const void* from, uint64_t n) {
     const uint64_t p = reinterpret_cast<uint64_t>(to);
@@ -74,7 +81,7 @@ int mem_write(void* to, const void* from, uint64_t n) {
 }
 using EventFn = MsFn<void, const char*, const char*, void*>;
 struct Subscriber { EventFn fn; void* ctx; int id; };
-Subscriber g_subscribers[8];
+Subscriber g_subscribers[kEventSubscribers];
 void on_event(const char* name, const char* json, void* at) {
     const Subscriber& s = *static_cast<const Subscriber*>(at);
     if (s.fn && thread_enter(thread_game())) s.fn(name, json, s.ctx);
@@ -93,7 +100,6 @@ int event_unsubscribe(int id) {
         if (s.fn && s.id == id) return s.fn = nullptr, ::eventUnsubscribe(id);
     return 0;
 }
-int native_watch(uint64_t id, void*) { return logf("[pe] nativeWatch 0x%llx: no para las DLL", static_cast<unsigned long long>(id)), 0; }
 
 int autosave_running() { return -1; }
 
@@ -111,7 +117,7 @@ int part_fits(WorldRef vehicle, uint32_t part) { return world_vehicle_takes(worl
 
 const Row kRows[] = {
     VP_ROW_AS("scriptRegister", script_register), VP_ROW_AS("scriptRegisterAdditionalThread", script_register),
-    VP_ROW_AS("scriptUnregister", script_unregister), VP_ROW_AS("scriptWait", script_wait), VP_ROW_AS("nativeInit", ::nativeInit),
+    VP_ROW_AS("scriptUnregister", script_unregister), VP_ROW_MS("scriptWait", script_wait), VP_ROW_AS("nativeInit", text_init),
     VP_ROW_AS("nativePush64", text_push), VP_ROW_AS("nativeCall", text_call), VP_ROW_AS("nativeExists", ::nativeExists),
     VP_ROW_AS("spawnVehicle", ::spawnVehicle), VP_ROW_AS("spawnObject", ::spawnObject), VP_ROW_AS("spawnPed", ::spawnPed),
     VP_ROW_AS("logLine", ::logLine), VP_ROW_AS("autosaveRunning", autosave_running), VP_ROW_AS("gameInView", ::gameInView),

@@ -18,9 +18,11 @@ struct PhoneGame {
 };
 void phone_install(const PhoneGame& game, void (*log)(const char*));
 
-bool phone_app_add(uint32_t id, uint64_t icon);
+bool phone_app_add(uint32_t id, uint64_t icon, uint32_t label = 0);
 bool phone_app_remove(uint32_t id);
 int phone_app_shown(uint32_t id);
+bool phone_icon_used(uint64_t icon);
+bool phone_app_badge(uint32_t id, bool on);
 
 int phone_home(uint32_t* ids, uint32_t* flags, int cap);
 int phone_home_generation();

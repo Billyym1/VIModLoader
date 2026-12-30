@@ -1,13 +1,16 @@
 #include "pc_text.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "abi.h"
+#include "pc_map.h"
 #include "host_api.h"
 #include "win.h"
 #include "../../host/core/turn_meter.h"
 
 extern "C" {
+void nativeInit(uint64_t id);
 void nativePush64(uint64_t v);
 uint64_t* nativeCall();
 }
@@ -26,6 +29,9 @@ Kind g_kinds[kKinds];
 int g_kind_count, g_loan_count;
 Loan g_loans[kLent];
 TextStats g_stats;
+constexpr uint32_t kCells = 8;
+uint64_t g_id, g_cells[kCells];
+uint32_t g_cell_count;
 
 bool unboxed(const char* s, char* out, size_t room) {
     const char* const open = strstr(s, "<b>");
@@ -100,6 +106,11 @@ const char* letters(void* giver) {
 }
 uint64_t nothing() { return 0; }
 
+struct Plain { const uint64_t* table; const char* words; };
+struct Box { uint64_t unknown[3]; const Plain* giver; };
+static_assert(offsetof(Box, giver) == kTextGiver, "texto del juego");
+const char* plain_letters(const Plain* p) { return shown(p->words); }
+
 const uint64_t* words(uint64_t p, uint64_t n) {
     return p >= kLowest && p < kHighest && p % 8 == 0 && host_readable(p, n * 8) ? reinterpret_cast<const uint64_t*>(p) : nullptr;
 }
@@ -139,6 +150,10 @@ void lend(uint64_t text) {
 
 }
 
+void text_init(uint64_t id) {
+    g_id = id, g_cell_count = 0;
+    nativeInit(id);
+}
 void text_push(uint64_t arg) {
     if (const Timed timed(kCostText); words(arg, 1)) {
         lend(arg);
@@ -148,13 +163,29 @@ void text_push(uint64_t arg) {
             if (words(*field, 1)) lend(*field);
         }
     }
+    if (g_cell_count < kCells) g_cells[g_cell_count++] = arg;
     nativePush64(arg);
 }
 
 uint64_t* text_call() {
-    uint64_t* const r = nativeCall();
+    static uint64_t nothing[16];
+    const bool allowed = pc_map_allows(g_id, g_cells, g_cell_count);
+    if (!allowed) memset(nothing, 0, sizeof nothing);
+    uint64_t* const r = allowed ? nativeCall() : nothing;
     while (g_loan_count) g_loan_count--, *g_loans[g_loan_count].giver = g_loans[g_loan_count].theirs;
     return r;
+}
+
+uint64_t text_box(const char* text) {
+    static uint64_t table[kSlots];
+    static Plain plain = {table, nullptr};
+    static Box box = {{}, &plain};
+    if (!table[0]) {
+        for (uint64_t& s : table) s = reinterpret_cast<uint64_t>(&nothing);
+        table[kPs5TextSlot] = reinterpret_cast<uint64_t>(&plain_letters);
+    }
+    plain.words = text ? text : "";
+    return reinterpret_cast<uint64_t>(&box);
 }
 
 TextStats text_stats() { return g_stats; }

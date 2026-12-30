@@ -32,16 +32,6 @@ void keys_remove(KeyFn fn) {
 }
 void block_key(int) {}
 
-char letter_of(uint32_t vk) {
-    if (vk >= 'A' && vk <= 'Z') return static_cast<char>(vk + 32);
-    if ((vk >= '0' && vk <= '9') || vk == ' ') return static_cast<char>(vk);
-    if (vk >= 0x60 && vk <= 0x69) return static_cast<char>('0' + vk - 0x60);
-    static constexpr struct { uint8_t vk; char c; } kSigns[] = {{0x6A, '*'}, {0x6B, '+'}, {0x6D, '-'}, {0x6E, '.'}, {0x6F, '/'}, {0xBA, ';'}, {0xBB, '='}, {0xBC, ','},
-        {0xBD, '-'}, {0xBE, '.'}, {0xBF, '/'}, {0xC0, '`'}, {0xDB, '['}, {0xDC, '\\'}, {0xDD, ']'}, {0xDE, '\''}};
-    for (const auto& s : kSigns)
-        if (s.vk == vk) return s.c;
-    return 0;
-}
 int key_text(uint32_t vk, char* out, int cap) {
     constexpr uint32_t kPacket = 0xE7;
     if (vk == kPacket) return host_key_text(vk, out, cap);
@@ -59,13 +49,6 @@ int mouse_state(MouseCells* out) {
     if (out && out->size >= sizeof *out) *out = {out->size, 0.f, 0.f, 0, 0, 0};
     return 0;
 }
-constexpr size_t kPadBytes = 12;
-VP_MS int pad_state(void* out) {
-    if (!out || !tick_thread() || !input_withheld(__builtin_return_address(0))) return ::getPadState(out);
-    memset(out, 0, kPadBytes);
-    return 1;
-}
-
 constexpr int kClaims = 128, kAtOnce = 3;
 struct Claim { int id; uint8_t keys[kAtOnce]; char *owner, *label; };
 Claim g_claims[kClaims];
@@ -193,6 +176,22 @@ bool can(const char* name) { return strcmp(name, "getMouseState") && strcmp(name
 
 }
 
+char letter_of(uint32_t vk) {
+    if (vk >= 'A' && vk <= 'Z') return static_cast<char>(vk + 32);
+    if ((vk >= '0' && vk <= '9') || vk == ' ') return static_cast<char>(vk);
+    if (vk >= 0x60 && vk <= 0x69) return static_cast<char>('0' + vk - 0x60);
+    static constexpr struct { uint8_t vk; char c; } kSigns[] = {{0x6A, '*'}, {0x6B, '+'}, {0x6D, '-'}, {0x6E, '.'}, {0x6F, '/'}, {0xBA, ';'}, {0xBB, '='}, {0xBC, ','},
+        {0xBD, '-'}, {0xBE, '.'}, {0xBF, '/'}, {0xC0, '`'}, {0xDB, '['}, {0xDC, '\\'}, {0xDD, ']'}, {0xDE, '\''}};
+    for (const auto& s : kSigns)
+        if (s.vk == vk) return s.c;
+    return 0;
+}
+constexpr size_t kPadBytes = 12;
+VP_MS int pad_state(void* out) {
+    if (!out || !tick_thread() || !input_withheld(__builtin_return_address(0))) return ::getPadState(out);
+    memset(out, 0, kPadBytes);
+    return 1;
+}
 bool input_owned() { return g_owner_count > 0; }
 bool input_withheld(const void* address) {
     const void* const base = g_owner_count ? base_of(address) : nullptr;

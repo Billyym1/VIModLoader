@@ -24,6 +24,7 @@ struct TickStats {
     uint64_t reentries;
     uint64_t queue_drops;
     uint64_t gated;
+    uint64_t waited;
 };
 
 bool queue_push(WorkFn fn, void* user);
@@ -31,6 +32,7 @@ size_t queue_size();
 
 void tick_set_clock(ClockFn f);
 void tick_set_gate(GateFn f, void (*over)() = nullptr);
+void tick_set_worth(GateFn worth);
 void tick_set_paint(PaintFn paint, GateFn due);
 void tick_set_after(PaintFn f);
 bool tick_paint_now(PaintFn paint);
@@ -42,6 +44,7 @@ void tick_leave();
 uint64_t tick_hook(void* ctx, uint64_t body_va);
 
 bool in_tick();
+bool in_tick_here();
 void* tick_ctx();
 uint32_t tick_ms();
 uint64_t frame();
@@ -58,6 +61,7 @@ bool tick_paused_lately();
 bool tick_borrow(uint32_t (*real_ms)(), uint32_t ms, WorkFn work, void* user);
 
 bool script_alive();
+bool script_stack(uint64_t* low, uint64_t* high);
 bool in_script();
 
 bool vpWait(uint32_t ms);

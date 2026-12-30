@@ -17,6 +17,7 @@ void pc_show_header();
 
 void pc_place(uint64_t base);
 void pc_known(uint32_t rva, uint32_t size);
+void pc_shown(uint32_t rva, uint32_t size, uint64_t at);
 void pc_code_page(uint32_t rva);
 
 uint64_t pc_base();

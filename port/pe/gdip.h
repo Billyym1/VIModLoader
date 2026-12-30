@@ -16,12 +16,18 @@ struct Brush : Thing { uint32_t color; };
 struct Patch { float x0 = 0, y0 = 0, x1 = 0, y1 = 0; uint32_t color = 0; };
 struct Graphics : Thing {
     Bits to;
+    Graphics* fine = nullptr;
+    float zoom = 1;
     web::Matrix world;
     float shift = 0.5f;
     bool clipped = false;
     web::Mask clip;
     Patch last;
-    web::Matrix device() const { return web::Matrix{1, 0, 0, 1, shift, shift}.then(world); }
+    web::Matrix device() const { return web::Matrix{zoom, 0, 0, zoom, shift * zoom, shift * zoom}.then(world); }
+    Graphics() = default;
+    Graphics(const Graphics&) = delete;
+    Graphics& operator=(const Graphics&) = delete;
+    ~Graphics() { delete fine; }
 };
 bool readable(const void* p);
 template <class T> T* as(void* p, Is is) {
@@ -38,6 +44,11 @@ template <class T> int drop(void* p, Is is) {
     if (!t) return kBadParameter;
     t->is = Is{};
     return delete t, kOk;
+}
+
+template <class Draw> void on_both(Graphics* g, const Draw& draw) {
+    draw(*g);
+    if (g->fine) g->fine->world = g->world, g->fine->shift = g->shift, draw(*g->fine);
 }
 
 struct Ink {

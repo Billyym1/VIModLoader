@@ -32,12 +32,6 @@ void draw_text(const char* s, float x, float y, float size, uint32_t rgba, int a
 void draw_image(int id, float x, float y, float w, float h, float opacity) { if (sane(x, y, w, h, opacity)) ::drawImage(id, x, y, w, h, opacity); }
 void layer_draw(int layer, float dx, float dy) { if (sane(dx, dy)) ::layerDraw(layer, dx, dy); }
 
-int create_texture(const char* path) {
-    wchar_t wide[kPathMax];
-    char local[kPathMax];
-    if (!path || MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, kPathMax) <= 0 || !local_path(wide, local, sizeof local)) return -1;
-    return ::createTexture(local);
-}
 int texture_from_pixels(const uint32_t* px, int w, int h) { return host_image_make(-1, px, w, h); }
 int texture_pixels(int id, const uint32_t* px, int w, int h) { return id >= 0 && host_image_make(id, px, w, h) >= 0; }
 void release_texture(int) {}
@@ -90,7 +84,7 @@ void game_text(const char*, const char*, float, float, float, float, int) {}
 
 const Row kRows[] = {
     VP_ROW_AS("showNotification", ::showNotification), VP_ROW_AS("drawRect", draw_rect), VP_ROW_AS("drawText", draw_text), VP_ROW_AS("getTextWidth", host_text_width),
-    VP_ROW_AS("createTexture", create_texture), VP_ROW_AS("drawImage", draw_image), VP_ROW_AS("createTextureFromPixels", texture_from_pixels),
+    VP_ROW_AS("createTexture", texture_open), VP_ROW_AS("drawImage", draw_image), VP_ROW_AS("createTextureFromPixels", texture_from_pixels),
     VP_ROW_AS("setTexturePixels", texture_pixels), VP_ROW_AS("drawPoly", ::drawPoly), VP_ROW_AS("drawLine", ::drawLine), VP_ROW_AS("preloadTextures", ::preloadTextures),
     VP_ROW_AS("releaseTexture", release_texture), VP_ROW_AS("layerBegin", ::layerBegin), VP_ROW_AS("layerEnd", ::layerEnd), VP_ROW_AS("layerDraw", layer_draw),
     VP_ROW_AS("layerFree", ::layerFree), VP_ROW_AS("drawTextFont", text_font), VP_ROW_AS("getTextWidthFont", text_width_font), VP_ROW_AS("beginMask", begin_mask),
@@ -104,6 +98,13 @@ bool can(const char* name) {
         if (!strcmp(name, no)) return false;
     return true;
 }
+}
+
+int texture_open(const char* path) {
+    wchar_t wide[kPathMax];
+    char local[kPathMax];
+    if (!path || MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, kPathMax) <= 0 || !local_path(wide, local, sizeof local)) return -1;
+    return ::createTexture(local);
 }
 
 const Family kDrawFamily = {table_of(kRows), &can, nullptr};

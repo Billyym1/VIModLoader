@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #define VP_HEAD_MAGIC 0x54534856u
-#define VP_HEAD_ABI 23u
+#define VP_HEAD_ABI 24u
 #define VP_LOG_SIZE 32768u
 #define VP_INIT_DONE 5u
 #define VP_INIT_DATA 3u
@@ -61,6 +61,7 @@ struct VpHead {
     uint64_t turn_stub, turn_real;
     uint64_t map;
     uint64_t menu_told;
+    uint64_t picture_ask[2];
 };
 
 enum { VP_DATA_NONE, VP_DATA_READY, VP_DATA_TAKEN };
@@ -93,7 +94,7 @@ struct VpProbe {
     struct VpProbeThing things[VP_PROBE_THINGS];
 };
 
-#define VP_WATCHES 16
+#define VP_WATCHES 24
 #define VP_WATCH_WANTED 1u
 #define VP_WATCH_ON 2u
 #define VP_WATCH_FAILED 3u

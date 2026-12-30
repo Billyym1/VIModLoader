@@ -8,6 +8,7 @@
 #define GAME_MARK_SIZE 32
 #define GAME_ADD_CALLS 8
 #define GAME_DATA_SLACKS 4
+#define GAME_PICTURE_SLOTS 4
 struct Range { uint64_t begin, end; };
 struct GameVersion {
     const char* name;
@@ -24,6 +25,7 @@ struct GameVersion {
     uint64_t turn_slot, turn_code;
     uint64_t logo_size_slot, logo_size_fn;
     uint64_t told_slot, told_fn;
+    struct { uint64_t at, fn; } picture_slots[GAME_PICTURE_SLOTS];
 };
 #include "fichas.h"
 #define GAMES (sizeof kGames / sizeof *kGames)
@@ -74,6 +76,7 @@ static void move_card(struct GameVersion* g, uint64_t shift) {
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) *all[i] += shift;
     for (size_t i = 0; i < GAME_ADD_CALLS; i++) g->logo_add_calls[i] += g->logo_add_calls[i] ? shift : 0;
     for (size_t i = 0; i < GAME_MARKS; i++) g->marks[i].at += shift, g->data_marks[i].at += shift;
+    for (size_t i = 0; i < GAME_PICTURE_SLOTS && g->picture_slots[i].at; i++) g->picture_slots[i].at += shift, g->picture_slots[i].fn += shift;
     for (size_t i = 0; i < GAME_DATA_SLACKS; i++)
         if (g->data_slack[i].end) g->data_slack[i].begin += shift, g->data_slack[i].end += shift;
 }

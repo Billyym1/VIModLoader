@@ -6,9 +6,13 @@
 
 #include "except.h"
 #include "folders.h"
+#include "host_api.h"
+#include "host_tables.h"
+#include "labels.h"
 #include "pc_code.h"
 #include "pc_script.h"
 #include "pcimage.h"
+#include "phone_app.h"
 #include "vfs.h"
 #include "vfs_disk.h"
 #include "vise_core.h"
@@ -31,7 +35,7 @@ char g_paths[kDlls][kVfsName + 8];
 const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "user32.dll", "gdiplus.dll", "winmm.dll", "ucrtbase.dll", "xinput1_4.dll", "bcrypt.dll",
                                  "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
-uint8_t g_bases[1 + kWindowsCount];
+uint8_t g_bases[2 + kWindowsCount];
 int g_count;
 
 bool ends_with(const char* s, const char* end) {
@@ -94,12 +98,14 @@ int load_mods(uint8_t* room, size_t size) {
     const bool placed = pc_code_install();
     logf("[pe] funciones del juego de PC: %s", placed ? "puestas" : "sin sitio, los mods que las llamen apagaran esa parte");
     pc_show_header();
-    static_assert(kTlsGame == kTlsSlots - 1, "el hueco del juego, detras de los de los modulos");
-    if (placed && thread_game()) thread_game()->tls[kTlsGame] = pc_script_install(pc_base());
+    labels_install(VP_TABLE_LABEL_LOOKUP, VP_TEXTS_STORE, VP_TEXTS_TAKE, VP_TEXTS_LEAVE, &host_log), phone_labels = {&label_key, &label_clear};
+    static_assert(kTlsGame == 16, "el que deja libre tls_slot");
+    if (placed && thread_game()) thread_game()->tls[kTlsGame] = pc_script_install(pc_base()), thread_game()->tls[0] = pc_script_first();
     module_add({"game.exe", "game.exe", reinterpret_cast<uint8_t*>(pc_base()), pc_size(), nullptr, nullptr, false});
     module_add({"ViceHook.dll", "ViceHook.dll", &g_bases[0], 1, nullptr, vicehook_table(), false});
+    module_add({"UiKit.dll", "mods\\UiKit.dll", &g_bases[1], 1, nullptr, uikit_table(), false});
     for (int i = 0; i < kWindowsCount; i++)
-        module_add({kWindows[i], kWindows[i], &g_bases[1 + i], 1, nullptr, nullptr, true});
+        module_add({kWindows[i], kWindows[i], &g_bases[2 + i], 1, nullptr, nullptr, true});
     files_open_game();
     int started = 0;
     for (Candidate c = next_dll("mods/", nullptr); c.name; c = next_dll("mods/", c.name)) started += load(c);

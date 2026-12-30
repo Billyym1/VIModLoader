@@ -12,6 +12,8 @@
 
 namespace vp {
 namespace pe {
+struct Module;
+const Module* module_at(const void* address);
 void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 namespace {
 
@@ -22,6 +24,8 @@ static_assert(sizeof(Data) <= kPcUpdateDataSize, "datos de la actualizacion");
 
 uint64_t g_image;
 bool g_running;
+constexpr int kMostBusy = 16;
+struct Busy { const Module* who; int turns; } g_busy[kMostBusy];
 
 template <class T> T peek(uint64_t at) {
     T v;
@@ -44,6 +48,26 @@ uint64_t find(uint32_t number) { return number == kNumber ? reinterpret_cast<uin
 bool changed() {
     return g_image && peek<int32_t>(g_image + kPcFrameCall + 1) != static_cast<int32_t>(kPcScriptUpdate - (kPcFrameCall + 5));
 }
+const Module* owner() {
+    constexpr uint32_t kJump = 14;
+    const uint64_t to = g_image + kPcFrameCall + 5 + static_cast<uint64_t>(static_cast<int64_t>(peek<int32_t>(g_image + kPcFrameCall + 1)));
+    if (const Module* const m = module_at(reinterpret_cast<const void*>(to))) return m;
+    if (!pc_spare_holds(to, kJump)) return nullptr;
+    const uint32_t head = peek<uint32_t>(to);
+    const uint64_t at = (head & 0xFFFF) == 0x25FF ? to + 6 + static_cast<uint64_t>(static_cast<int64_t>(peek<int32_t>(to + 2))) : (head & 0xFFFF) == 0xB848 ? to + 2 : 0;
+    return at && host_readable(at, 8) ? module_at(reinterpret_cast<const void*>(peek<uint64_t>(at))) : nullptr;
+}
+bool held() {
+    constexpr uint32_t kMostMs = 10000;
+    static uint32_t since;
+    static bool was;
+    const Module* const m = owner();
+    bool busy = false;
+    for (const Busy& b : g_busy) busy |= m && b.who == m && b.turns > 0;
+    if (!busy) return was = false;
+    if (!was) was = true, since = host_ms();
+    return host_ms() - since < kMostMs;
+}
 bool any_changed() { return changed() || pc_player_changed() || pc_camera_changed(); }
 void run() {
     if (!thread_enter(thread_game())) return;
@@ -52,7 +76,7 @@ void run() {
         if (!thread_yield(0)) return;
     logf("[pe] un mod se ha enganchado a %s", changed() ? "la actualizacion de guiones" : pc_player_changed() ? "PLAYER_PED_ID" : "la camara");
     do {
-        if (changed()) reinterpret_cast<MsFn<void, void*>>(g_image + kPcFrameTask)(&g_script);
+        if (changed() && !held()) reinterpret_cast<MsFn<void, void*>>(g_image + kPcFrameTask)(&g_script);
         if (pc_player_changed() && !host_in_pause()) pc_player_turn();
         if (!host_in_pause()) pc_camera_turn();
     } while (thread_yield(0));
@@ -102,6 +126,13 @@ void pc_tick_watch() {
     if (g_running || (g_running = host_start_script(&run)) || told) return;
     told = true;
     logf("[pe] no cabe el turno de los mods enganchados al juego");
+}
+void pc_tick_busy(const void* who, int by) {
+    const Module* const m = module_at(who);
+    Busy* to = nullptr;
+    for (Busy& b : g_busy)
+        if (b.who == m || (!b.who && !to)) to = &b;
+    if (m && to) to->who = m, to->turns += by;
 }
 void pc_tick_frame() {
     if (!g_running && any_changed()) pc_tick_watch();

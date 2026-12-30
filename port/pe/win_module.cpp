@@ -1,7 +1,9 @@
 // VIModLoader. Copyright (C) 2026 flashierpeak. GPL-3.0: see LICENSE.
 // https://github.com/flashierpeak/VIModLoader
 #include "host_api.h"
+#include "pc_ahead.h"
 #include "pc_world.h"
+#include "pc_map.h"
 #include "pc_menu.h"
 #include "pc_pose.h"
 #include "pc_tick.h"
@@ -183,7 +185,7 @@ int next_module(void* h, ModuleEntry* out, const void* caller) {
     full_path(m, path);
     memset(out, 0, sizeof *out);
     out->size = sizeof *out;
-    out->process = 1;
+    out->process = kProcessId;
     out->base = m.base;
     out->handle = m.base;
     out->base_size = static_cast<uint32_t>(m.size);
@@ -196,6 +198,34 @@ VP_MS int Module32FirstW(void* h, ModuleEntry* out) {
     Snapshot* const s = handle_as<Snapshot>(h, Kind::Snapshot);
     if (s) s->next = 0;
     return next_module(h, out, __builtin_return_address(0));
+}
+
+VP_MS int K32EnumProcessModules(void*, void** out, uint32_t room, uint32_t* needed) {
+    if (!needed || (!out && room)) return answer(false, kErrBadParameter);
+    uint32_t n = 0;
+    for (int i = 0; i < g_module_count; i++) {
+        if (hidden(g_modules[i], __builtin_return_address(0))) continue;
+        if (n < room / sizeof *out) out[n] = g_modules[i].base;
+        n++;
+    }
+    *needed = n * static_cast<uint32_t>(sizeof *out);
+    return 1;
+}
+struct ModuleInfo { void* base; uint32_t size; void* entry; };
+static_assert(sizeof(ModuleInfo) == 24, "MODULEINFO");
+int K32GetModuleInformation(void*, void* handle, ModuleInfo* out, uint32_t room) {
+    const Module* const m = handle ? module_at(handle) : &g_modules[0];
+    if (!m) return answer(false, kErrBadHandle);
+    if (!out || room < sizeof *out) return answer(false, kErrTooSmall);
+    *out = {m->base, static_cast<uint32_t>(m->size), m->image ? reinterpret_cast<void*>(m->image->entry) : nullptr};
+    return 1;
+}
+uint32_t K32GetModuleBaseNameW(void*, void* handle, wchar_t* out, uint32_t cap) {
+    const Module* const m = handle ? module_at(handle) : &g_modules[0];
+    if (!m || !out || !cap) return set_error(m ? kErrTooSmall : kErrBadHandle), 0;
+    uint32_t n = 0;
+    for (; m->name[n] && n + 1 < cap; n++) out[n] = static_cast<wchar_t>(m->name[n]);
+    return out[n] = 0, n;
 }
 
 bool in_pc_image(uint64_t p) { return pc_holds(p); }
@@ -214,10 +244,9 @@ void note_pc_address(const char* what, uint64_t p, uint64_t n) {
 
 int ReadProcessMemory(void*, const void* from, void* to, uint64_t n, uint64_t* got) {
     constexpr uint32_t kPartialCopy = 299;
-    const uint64_t p = reinterpret_cast<uint64_t>(from), at = pc_translate(p, n);
-    const bool ok = at && host_readable(at, n);
-    if (ok) memcpy(to, reinterpret_cast<const void*>(at), n), pc_world_read(at, to, n);
-    else if (in_pc_image(p)) note_pc_address("lectura", p, n);
+    const uint64_t p = reinterpret_cast<uint64_t>(from);
+    const bool ok = pc_read(p, to, n);
+    if (!ok && in_pc_image(p)) note_pc_address("lectura", p, n);
     if (got) *got = ok ? n : 0;
     return answer(ok, kPartialCopy);
 }
@@ -341,7 +370,7 @@ int VirtualProtect(void* p, uint64_t n, uint32_t protection, uint32_t* old) {
         if (old) *old = PAGE_EXECUTE_READ;
         return 1;
     }
-    if (pc_weather_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
+    if (pc_weather_opens(at, n) || pc_ahead_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
     if (in_pc_image(at)) return note_pc_address("permisos", at, n), answer(false, kErrAccess);
     if (!host_writable(at, n) || (no_execute(protection) && !module_at(p))) return answer(false, kErrAccess);
     if (old) *old = PAGE_READWRITE;
@@ -359,7 +388,9 @@ const Row kRows[] = {
 #define ROW_MS(f) {#f, reinterpret_cast<void*>(&f)}
     ROW_MS(GetModuleHandleA), ROW_MS(GetModuleHandleW), ROW_MS(GetModuleHandleExA), ROW_MS(GetModuleHandleExW),
     ROW_MS(LoadLibraryA), ROW_MS(LoadLibraryW), ROW_MS(LoadLibraryExW), ROW_MS(LoadLibraryExA), VP_ROW(FreeLibrary), VP_ROW(DisableThreadLibraryCalls),
-    VP_ROW(GetProcAddress), VP_ROW(GetModuleFileNameW), VP_ROW(GetModuleFileNameA), VP_ROW(CreateToolhelp32Snapshot), ROW_MS(Module32FirstW),
+    VP_ROW(GetProcAddress), VP_ROW(GetModuleFileNameW), VP_ROW(GetModuleFileNameA), ROW_MS(K32EnumProcessModules), {"EnumProcessModules", reinterpret_cast<void*>(&K32EnumProcessModules)},
+    VP_ROW(K32GetModuleInformation), VP_ROW_AS("GetModuleInformation", K32GetModuleInformation), VP_ROW(K32GetModuleBaseNameW), VP_ROW_AS("GetModuleBaseNameW", K32GetModuleBaseNameW),
+    VP_ROW(CreateToolhelp32Snapshot), ROW_MS(Module32FirstW),
     ROW_MS(Module32NextW), VP_ROW(ReadProcessMemory), VP_ROW(WriteProcessMemory), VP_ROW(VirtualQuery), VP_ROW(NtQueryVirtualMemory),
     VP_ROW(K32QueryWorkingSetEx), VP_ROW_AS("QueryWorkingSetEx", K32QueryWorkingSetEx),
 };
@@ -413,7 +444,7 @@ void* each_windows(Fn fn) {
     static const Table* const kTables[] = {sync_table(), file_table(), module_table(), kernel_table(),
                                            except_table(), vectored_table(), crt_table(), misc_table(), text_table(),
                                            window_table(), input_table(), gdi_table(), gdiplus_table(), gdiplus_text_table(),
-                                           path_table(), shell_table(), stdio_table(), crt_text_table(), crt_file_table(), crt_time_table(), locale_table(), ini_table(), map_table(), hash_table(), sound_table(), xaudio_table(), env_table(), outside_table(), absent_table()};
+                                           path_table(), shell_table(), stdio_table(), crt_text_table(), crt_file_table(), crt_time_table(), locale_table(), ini_table(), map_table(), hash_table(), sound_table(), xaudio_table(), env_table(), outside_table(), once_table(), absent_table()};
     for (const Table* t : kTables)
         if (void* const found = fn(*t)) return found;
     return nullptr;
@@ -458,6 +489,7 @@ void* resolve_import(const char* dll, const char* name, uint32_t ordinal) {
     }
     if (void* const fn = find_windows(name)) return fn;
     if (void* const fn = find_row(*vicehook_table(), name)) return fn;
+    if (void* const fn = find_row(*uikit_table(), name)) return fn;
     return missing_stub(dll, name);
 }
 

@@ -33,7 +33,7 @@ int rough_cols(const Grid& g) { return (g.cols + kRough - 1) / kRough; }
 int rough_for(const Grid& g) { return rough_cols(g) * ((g.rows + kRough - 1) / kRough); }
 struct Place { float x, y, w, h, opacity; };
 struct Surface {
-    bool used, busy, closing;
+    bool used, busy, closing, in_list;
     uint32_t z;
     Grid shown, next;
     Place place, want;
@@ -444,6 +444,9 @@ bool surface_put(int id, const uint32_t* px, int w, int h, int stride, void (*br
     s->next = g, s->waited = 0;
     return true;
 }
+void surface_inline(int id) { if (Surface* const s = get(id)) s->in_list = true; }
+bool surface_seen(int id) { const Surface* const s = get(id); return s && s->shown.count && !page_sheet_shown(); }
+void surface_draw(int id, SurfaceDraw draw) { if (surface_seen(id)) draw_one(g_all[id], draw); }
 bool surface_pending(int id) { const Surface* const s = get(id); return s && s->next.cells; }
 
 void surface_paint(SurfaceDraw draw) {
@@ -476,7 +479,7 @@ void surface_paint(SurfaceDraw draw) {
         Surface& s = g_all[next];
         if (s.next.cells && !s.busy) bring(&s);
         if (s.shown.cells) finish(&s.shown);
-        draw_one(s, draw);
+        if (!s.in_list) draw_one(s, draw);
     }
 }
 

@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 
+#include "items.h"
+
 namespace vp {
 
 struct MoneyGame {
@@ -21,7 +23,10 @@ enum class MoneyResult { Ok, Off, NotReady, NotEnough, Full, Refused };
 
 MoneyResult money_balance(Account from, int64_t* amount);
 MoneyResult money_take(Account from, int64_t amount);
+MoneyResult money_stacks(Account from, int64_t amount, ItemPlaces* out);
+MoneyResult money_places(Account to, int64_t amount, ItemPlaces* out);
 MoneyResult money_room(Account to, int64_t amount, int64_t* fits);
 MoneyResult money_give(Account to, int64_t amount, int64_t* given);
+MoneyResult money_hand(int64_t amount, int64_t* given);
 
 }

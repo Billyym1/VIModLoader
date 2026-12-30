@@ -226,4 +226,21 @@ bool inflate(const void* from, size_t n, void* to, size_t size) {
     return stbi_zlib_decode_buffer(static_cast<char*>(to), static_cast<int>(size), static_cast<const char*>(from), static_cast<int>(n)) == static_cast<int>(size);
 }
 
+void picture_shrink(const uint32_t* px, int w, int h, uint32_t* out, int side) {
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++) {
+            const int x0 = x * w / side, x1 = std::max(x0 + 1, (x + 1) * w / side), y0 = y * h / side, y1 = std::max(y0 + 1, (y + 1) * h / side);
+            uint32_t sum[4] = {};
+            for (int v = y0; v < y1; v++)
+                for (int u = x0; u < x1; u++) {
+                    const uint32_t p = px[v * w + u], a = p >> 24;
+                    for (int c = 0; c < 3; c++) sum[c] += (p >> (8 * c) & 255) * a;
+                    sum[3] += a;
+                }
+            const uint32_t n = static_cast<uint32_t>((x1 - x0) * (y1 - y0)), full = n * 255;
+            const auto part = [&](int c) { return (sum[c] + full / 2) / full; };
+            out[y * side + x] = (sum[3] + n / 2) / n << 24 | part(0) << 16 | part(1) << 8 | part(2);
+        }
+}
+
 }

@@ -21,6 +21,9 @@ extern const ViseOwn kPoseOwn[];
 extern const int kPoseOwnCount;
 const vise_anim_pose_api_v1* vise_pose_table();
 
+extern const ViseOwn kMoneyOwn[];
+extern const int kMoneyOwnCount;
+
 const vise_draw_api_v1* vise_draw_begin();
 const vise_luau_ui_bridge_v1* vise_luau_bridge();
 

@@ -4,9 +4,12 @@
 
 #include "app_icons.h"
 #include "extra.h"
+#include "flat.h"
 #include "gradient.h"
 #include "images.h"
 #include "menu.h"
+#include "more_letters.h"
+#include "sharp_letters.h"
 #include "notify.h"
 #include "outside.h"
 #include "overlay.h"
@@ -76,7 +79,7 @@ void begin_frame(ScreenSize, uint64_t, void*) {
     g_sprites_left = g_extra ? kExtraMax : kMaxSprites;
     if (g_synced && g_late) return;
     g_synced = true;
-    if (font_usable()) font_sync(g_font_lookup, g_font_tex.dict, g_font_tex.tex), strips_sync();
+    if (font_usable()) font_sync(g_font_lookup, g_font_tex.dict, g_font_tex.tex), more_letters_sync(g_font_lookup), sharp_letters_sync(g_font_lookup), strips_sync();
     if (font_usable()) images_sync(g_font_lookup, g_image_tex);
 }
 
@@ -98,7 +101,8 @@ void draw_text(const Elem& e, ScreenSize size, bool strips) {
         Glyph q;
         const float advance = font_place(g, e.scale, aspect, &q);
         const bool seen = x + q.x < 1.f && x + q.x + q.w > 0.f;
-        if (g != 0 && seen) draw_sprite(g_font_tex, x + q.x, e.y + q.y, q.w, q.h, UvRect{q.u0, q.v0, q.u1, q.v1}, e.colour);
+        const bool sharp = seen && sharp_letter(g, e.scale, aspect, &q);
+        if (font_drawn(g) && seen) draw_sprite(sharp ? sharp_letters_texture() : font_is_more(g) ? more_letters_texture() : g_font_tex, x + q.x, e.y + q.y, q.w, q.h, UvRect{q.u0, q.v0, q.u1, q.v1}, e.colour);
         x += advance;
     }
     g_nb.texts++;
@@ -130,22 +134,23 @@ void draw_elem(const Elem& e, ScreenSize size, bool strips) {
 
 int letters_in(const char* s) {
     int n = 0;
-    for (int g = font_next(&s); g >= 0; g = font_next(&s)) n += g != 0;
+    for (int g = font_next(&s); g >= 0; g = font_next(&s)) n += font_drawn(g);
     return n;
 }
 
 enum class How : uint8_t { Letters, Strips, Short, None };
 
-void choose_strips(const Elem* const* e, size_t n, int over, How how[]) {
+int choose_strips(const Elem* const* e, size_t n, int over, How how[]) {
     while (over > 0) {
         size_t smallest = n;
         for (size_t i = 0; i < n; i++)
             if (e[i]->kind == Kind::Text && how[i] == How::Letters && (smallest == n || e[i]->scale < e[smallest]->scale)) smallest = i;
-        if (smallest == n) return;
+        if (smallest == n) return over;
         const int saved = letters_in(e[smallest]->text) - strips_needed(e[smallest]->text);
         how[smallest] = saved > 1 ? How::Strips : How::Short;
         if (saved > 1) over -= saved;
     }
+    return over;
 }
 
 bool is_shadow(const Elem& a, const Elem& b, ScreenSize size) {
@@ -162,12 +167,18 @@ int drop_shadows(const Elem* const* e, size_t n, ScreenSize size, int over, How 
 struct Plans {
     struct { GradientLayer layers[kGradientLayers]; int count; bool vertical; size_t run; } at[kMaxElems];
     How how[kMaxElems];
+    int cost[kMaxElems];
 };
 Outside<Plans> g_plans;
+
+bool paint_surface(SpriteTex t, float x, float y, float w, float h, UvRect uv, uint8_t alpha) {
+    return nat_usable(Nat::SpriteDict) && draw_sprite(t, x, y, w, h, uv, {255, 255, 255, alpha});
+}
 
 void native_list(const Elem* const* e, size_t n, ScreenSize size, void*) {
     auto& plan = g_plans->at;
     How* const how = g_plans->how;
+    int* const cost = g_plans->cost;
     const bool ramps = rect_usable() && font_usable() && font_ready();
     int need = 0;
     for (size_t i = 0; i < n; i += plan[i].run ? plan[i].run : 1) {
@@ -175,12 +186,27 @@ void native_list(const Elem* const* e, size_t n, ScreenSize size, void*) {
         plan[i].run = ramps ? gradient_at(e + i, n - i, size, &g) : 0;
         if (plan[i].run) plan[i].count = gradient_layers(g, plan[i].layers), plan[i].vertical = g.vertical;
         how[i] = How::Letters;
-        need += plan[i].run ? plan[i].count : e[i]->kind == Kind::Text ? letters_in(e[i]->text) : 1;
+        for (size_t k = 1; k < plan[i].run; k++) cost[i + k] = 0;
+        need += cost[i] = plan[i].run ? plan[i].count : e[i]->kind == Kind::Text ? letters_in(e[i]->text) : 1;
     }
     int over = need - g_sprites_left;
     if (g_extra) over = drop_shadows(e, n, size, over, how);
-    if (over > 0) choose_strips(e, n, over, how);
+    if (over > 0) over = choose_strips(e, n, over, how);
+    FlatRun flat = {n, 0, {}};
+    if (over <= 0) flat_rest();
+    else if (!ramps || !flat_find(e, cost, n, &flat) || !flat_update(e, flat, size)) flat.from = n;
+    else {
+        over = need - g_sprites_left;
+        for (size_t i = 0; i < n; i++) {
+            const bool inside = i >= flat.from && i < flat.from + flat.count;
+            how[i] = inside ? How::None : How::Letters;
+            if (inside) over -= cost[i];
+        }
+        if (over > 0) choose_strips(e, n, over, how);
+    }
     for (size_t i = 0; i < n; i += plan[i].run ? plan[i].run : 1) {
+        if (i == flat.from) flat_draw(&paint_surface);
+        if (i >= flat.from && i < flat.from + flat.count) continue;
         if (plan[i].run) for (int k = 0; k < plan[i].count; k++) draw_layer(plan[i].layers[k], plan[i].vertical);
         else if (how[i] != How::None) draw_elem(*e[i], size, how[i] == How::Strips);
     }
@@ -251,10 +277,6 @@ void ui_paint_begin() {
 
 void ui_paint_elem(const Elem& e, ScreenSize size) { draw_elem(e, size, false); }
 
-static bool paint_surface(SpriteTex t, float x, float y, float w, float h, UvRect uv, uint8_t alpha) {
-    return nat_usable(Nat::SpriteDict) && draw_sprite(t, x, y, w, h, uv, {255, 255, 255, alpha});
-}
-
 static bool paint_screen() {
     g_painting = false;
     g_extra = extra_ready();
@@ -291,6 +313,7 @@ void ui_after_scripts() {
 void ui_set_rect_texture(SpriteTex t) { g_rect_tex = t; }
 void ui_set_image_texture(SpriteTex t) { g_image_tex = t; }
 SpriteTex ui_rect_texture() { return g_rect_tex; }
+SpriteTex ui_font_texture() { return g_font_tex; }
 TexLookup ui_texture_lookup() { return g_font_lookup; }
 
 void ui_set_font(SpriteTex t, TexLookup lookup) {
@@ -339,6 +362,8 @@ void ui_reset() {
     g_font_lookup = nullptr;
     font_reset();
     strips_reset();
+    more_letters_reset();
+    sharp_letters_reset();
     images_reset();
     padgate_reset();
     screen_reset();

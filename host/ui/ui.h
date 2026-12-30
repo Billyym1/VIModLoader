@@ -22,6 +22,7 @@ Backend native_backend();
 
 void ui_set_rect_texture(SpriteTex t);
 SpriteTex ui_rect_texture();
+SpriteTex ui_font_texture();
 TexLookup ui_texture_lookup();
 void ui_set_image_texture(SpriteTex t);
 void ui_set_font(SpriteTex t, TexLookup lookup);

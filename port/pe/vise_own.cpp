@@ -2,7 +2,10 @@
 
 #include "../../host/core/pose.h"
 #include "host_api.h"
+#include "pc_call.h"
+#include "pc_text.h"
 #include "vise_core.h"
+#include "vise_pictures.h"
 #include "thread.h"
 
 namespace vp {
@@ -153,6 +156,46 @@ vise_status_t no_subtitle(vise_native_ctx_v1* c) {
     return answer_with(c, clear(which ? which : g_subtitle) != 0);
 }
 
+uint32_t g_objective, g_objectives;
+vise_status_t objective(vise_native_ctx_v1* c) {
+    constexpr int kMost = 60000;
+    static const auto show = vicehook_fn<int, const char*, int>("hudObjective");
+    if (c->arg_count < 1 || !c->args[0]) return VISE_ERR_INVALID_ARG;
+    const int ms = c->arg_count > 1 ? cell<int32_t>(c, 1) : 0;
+    if (!show(reinterpret_cast<const char*>(c->args[0]), ms < 0 ? 0 : ms > kMost ? kMost : ms)) return answer_with(c, 0);
+    return answer_with(c, g_objective = ++g_objectives);
+}
+vise_status_t no_objective(vise_native_ctx_v1* c) {
+    static const auto clear = vicehook_fn<int>("hudObjectiveClear");
+    const uint32_t which = c->arg_count ? static_cast<uint32_t>(c->args[0]) : 0;
+    if (!g_objective || (which && which != g_objective)) return answer_with(c, 0);
+    g_objective = 0;
+    return answer_with(c, clear() != 0);
+}
+vise_status_t prompt_words(vise_native_ctx_v1* c) {
+    constexpr uint64_t kSetWords = 0xDA932CAEE92F54FBull;
+    if (c->arg_count < 2 || !static_cast<uint32_t>(c->args[0]) || !c->args[1]) return VISE_ERR_INVALID_ARG;
+    pc_call(kSetWords, static_cast<uint32_t>(c->args[0]), text_box(reinterpret_cast<const char*>(c->args[1])));
+    return VISE_OK;
+}
+vise_status_t text_label(vise_native_ctx_v1* c) {
+    static const auto get = vicehook_fn<int, uint32_t, char*, int>("textLabelGet");
+    if (c->arg_count < 3 || !c->args[1] || cell<int32_t>(c, 2) < 1) return VISE_ERR_INVALID_ARG;
+    return answer_with(c, static_cast<uint32_t>(get(static_cast<uint32_t>(c->args[0]), reinterpret_cast<char*>(c->args[1]), cell<int32_t>(c, 2))));
+}
+
+vise_status_t new_label(vise_native_ctx_v1* c) {
+    static const auto set = vicehook_fn<int, uint32_t, const char*>("textLabelSet");
+    if (c->arg_count < 2 || !c->args[0] || !c->args[1]) return VISE_ERR_INVALID_ARG;
+    return answer_with(c, set(static_cast<uint32_t>(c->args[0]), reinterpret_cast<const char*>(c->args[1])) != 0);
+}
+vise_status_t old_label(vise_native_ctx_v1* c) {
+    static const auto clear = vicehook_fn<void, uint32_t>("textLabelClear");
+    if (c->arg_count < 1) return VISE_ERR_INVALID_ARG;
+    clear(static_cast<uint32_t>(c->args[0]));
+    return answer_with(c, 1);
+}
+
 constexpr uint64_t tag(const char (&s)[9]) {
     uint64_t v = 0;
     for (int i = 0; i < 8; i++) v = v << 8 | static_cast<uint8_t>(s[i]);
@@ -173,6 +216,13 @@ const Own kOwn[] = {
     {tag("VISEGIV1"), "_GIVE_ITEM_TO_PED", give, "giveWeapon"},
     {tag("VISESUB1"), "_SHOW_SUBTITLE", subtitle, "hudSubtitle"},
     {tag("VISESUB0"), "_CLEAR_SUBTITLE", no_subtitle, "hudSubtitleClear"},
+    {tag("VISEOBJ1"), "_SHOW_OBJECTIVE", objective, "hudObjective"},
+    {tag("VISEOBJ0"), "_CLEAR_OBJECTIVE", no_objective, "hudObjectiveClear"},
+    {tag("VISEINTT"), "_SET_INTERACTION_PROMPT_TEXT", prompt_words, nullptr},
+    {tag("VISEPHN1"), "_PHONE_NOTIFY", vise_phone_notify, nullptr},
+    {tag("VISELBLG"), "_GET_TEXT_LABEL", text_label, "textLabelGet"},
+    {tag("VISELBLS"), "_SET_TEXT_LABEL", new_label, "textLabelSet"},
+    {tag("VISELBLC"), "_CLEAR_TEXT_LABEL", old_label, "textLabelClear"},
 };
 bool offered(const Own& o) { return !o.needs || vicehook_row(o.needs); }
 
@@ -187,13 +237,18 @@ uint64_t vise_own_id(vise_str_view_t name) {
         if (is(o.name)) return offered(o) ? o.id : 0;
     for (int i = 0; i < kPoseOwnCount; i++)
         if (is(kPoseOwn[i].name)) return pose_possible() ? kPoseOwn[i].id : 0;
+    for (int i = 0; i < kMoneyOwnCount; i++)
+        if (is(kMoneyOwn[i].name)) return kMoneyOwn[i].id;
     return 0;
 }
 bool vise_own_call(uint64_t id, vise_native_ctx_v1* c, vise_status_t* out) {
+    if (vise_picture_native(id, c, c->returns)) return c->return_count = VISE_NATIVE_MAX_RETURNS, *out = VISE_OK, true;
     for (const Own& o : kOwn)
         if (o.id == id && offered(o)) return *out = o.fn(c), true;
     for (int i = 0; i < kPoseOwnCount; i++)
         if (kPoseOwn[i].id == id) return *out = kPoseOwn[i].fn(c), true;
+    for (int i = 0; i < kMoneyOwnCount; i++)
+        if (kMoneyOwn[i].id == id) return *out = kMoneyOwn[i].fn(c), true;
     return false;
 }
 

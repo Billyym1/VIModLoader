@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "win_files.h"
+#include "win_seek.h"
 
 namespace vp {
 namespace pe {
@@ -141,7 +142,7 @@ int watch_again(void* h) { return answer(handle_get(h) != nullptr, kErrBadHandle
 int watch_end(void* h) { return answer(handle_drop(h), kErrBadHandle); }
 
 const Row kRows[] = {
-    VP_ROW(CreateFileMappingW), VP_ROW(OpenFileMappingW), VP_ROW(MapViewOfFile), VP_ROW(MapViewOfFileEx), VP_ROW(FlushViewOfFile), VP_ROW(UnmapViewOfFile),
+    VP_ROW(CreateFileMappingW), VP_ROW(OpenFileMappingW), VP_ROW(MapViewOfFile), VP_ROW(MapViewOfFileEx), VP_ROW(FlushViewOfFile), VP_ROW(UnmapViewOfFile), VP_ROW(SetFilePointer),
     VP_ROW_AS("FindFirstChangeNotificationW", watch_folder), VP_ROW_AS("FindNextChangeNotification", watch_again), VP_ROW_AS("FindCloseChangeNotification", watch_end),
 };
 const Table kTable = table_of(kRows);

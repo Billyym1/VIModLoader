@@ -68,12 +68,18 @@ static int all_zero(const uint8_t* p, size_t n) {
     return 1;
 }
 
-static uint64_t slack_room(int pid, struct Range r, size_t size) {
+#define SLACK_CODE_START 0x2200u
+#define SLACK_DATA_START 0x1500u
+
+static uint64_t slack_room(int pid, struct Range r, size_t size, uint64_t from_end) {
     uint8_t page[GAME_PAGE];
     const size_t n = r.end - r.begin;
     if (n > sizeof page || mem_read(pid, r.begin, page, n)) return 0;
-    for (uint64_t at = (r.end - size) & ~63ull; at >= r.begin; at -= 64)
-        if (all_zero(page + (at - r.begin), size)) return at;
+    const uint64_t last = (r.end - size) & ~63ull, first = (r.begin + 63) & ~63ull;
+    if (n < size || last < first) return 0;
+    const uint64_t start = r.end - first >= from_end && from_end >= size ? (r.end - from_end) & ~63ull : last;
+    for (uint64_t at = start; at >= first; at -= 64) if (all_zero(page + (at - r.begin), size)) return at;
+    for (uint64_t at = last; at > start; at -= 64) if (all_zero(page + (at - r.begin), size)) return at;
     return 0;
 }
 
@@ -82,12 +88,12 @@ static int borrow_find(int pid, struct Borrow* b) {
     struct Region* const m = mem_map(pid, &n);
     *b = (struct Borrow){.pid = pid, .by = b->by, .slot = b->slot, .was = b->was};
     if (!m) { printf("no puedo leer el mapa del juego\n"); return -1; }
-    if (!g_only_data) b->code = slack_room(pid, g_game->code_slack, sizeof(struct BorrowCode));
+    if (!g_only_data) b->code = slack_room(pid, g_game->code_slack, sizeof(struct BorrowCode), SLACK_CODE_START);
     for (size_t i = 0; i < GAME_DATA_SLACKS && g_game->data_slack[i].end && !b->errand; i++)
         if ((map_protection(m, n, g_game->data_slack[i].begin, g_game->data_slack[i].end) & ~4) == PROT_RW)
-            b->errand = slack_room(pid, g_game->data_slack[i], sizeof(struct Errand) + (g_only_data ? 64 + sizeof(struct BorrowCode) : 0));
+            b->errand = slack_room(pid, g_game->data_slack[i], sizeof(struct Errand) + (g_only_data ? 16 + sizeof(struct BorrowCode) : 0), SLACK_DATA_START);
     free(m);
-    if (g_only_data && b->errand) b->code = (b->errand + sizeof(struct Errand) + 63) & ~63ull;
+    if (g_only_data && b->errand) b->code = (b->errand + sizeof(struct Errand) + 15) & ~15ull;
     if (!b->code) printf("no queda relleno libre en el codigo del juego\n");
     if (!b->errand) printf("no queda relleno libre en los datos del juego\n");
     return b->code && b->errand ? 0 : -1;

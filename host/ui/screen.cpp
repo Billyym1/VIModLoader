@@ -172,7 +172,7 @@ void screen_flush() {
         g_stats.no_backend++;
         return;
     }
-    uint16_t order[kMaxElems];
+    static uint16_t order[kMaxElems];
     sort_front(order, g_front->count);
     if (g_backend.begin) g_backend.begin(g_size, vp::frame(), g_backend.user);
     if (g_backend.list) {

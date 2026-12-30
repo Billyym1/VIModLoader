@@ -35,6 +35,8 @@ void* HeapReAlloc(void* heap, uint32_t flags, void* old, uint64_t n) {
     HeapFree(heap, 0, old);
     return p;
 }
+void* HeapCreate(uint32_t, uint64_t, uint64_t) { return kHeap; }
+int HeapDestroy(void*) { return 1; }
 uint64_t HeapSize(void*, uint32_t, const void* p) { return (static_cast<const Block*>(p) - 1)->size; }
 void* GetProcessHeap() { return kHeap; }
 
@@ -64,7 +66,7 @@ uint32_t GetTickCount() { return clock_ms(); }
 uint32_t GetLastError() { return thread_now()->last_error; }
 void SetLastError(uint32_t e) { set_error(e); }
 void* GetCurrentProcess() { return reinterpret_cast<void*>(~0ull); }
-uint32_t GetCurrentProcessId() { return 1; }
+uint32_t GetCurrentProcessId() { return kProcessId; }
 int GetExitCodeProcess(void*, uint32_t* out) { return *out = 259, 1; }
 int TerminateProcess(void*, uint32_t code) {
     logf("[pe] el mod quiere cerrar el juego (codigo %#x)", code);
@@ -96,6 +98,19 @@ wchar_t g_no_environment[2];
 wchar_t* GetEnvironmentStringsW() { return g_no_environment; }
 int FreeEnvironmentStringsW(wchar_t*) { return 1; }
 
+wchar_t* lstrcpyW(wchar_t* to, const wchar_t* from) {
+    for (int i = 0; to && from; i++)
+        if (!(to[i] = from[i])) return to;
+    return nullptr;
+}
+struct Memory { uint32_t size, load; uint64_t all, free, page_all, page_free, space, space_free, extended; };
+static_assert(sizeof(Memory) == 64, "MEMORYSTATUSEX");
+int GlobalMemoryStatusEx(Memory* out) {
+    constexpr uint64_t kGiga = 1ull << 30;
+    if (!out || out->size != sizeof *out) return answer(false, kErrBadParameter);
+    *out = {sizeof *out, 50, 16 * kGiga, 8 * kGiga, 24 * kGiga, 12 * kGiga, 0x7fff'fffe'0000ull, 0x7ff0'0000'0000ull, 0};
+    return 1;
+}
 int lstrlenW(const wchar_t* s) {
     int n = 0;
     while (s && s[n]) n++;
@@ -128,7 +143,7 @@ const Row kRows[] = {
     VP_ROW(IsProcessorFeaturePresent), VP_ROW(IsDebuggerPresent),
     VP_ROW(SetUnhandledExceptionFilter), VP_ROW(GetStdHandle), VP_ROW(GetConsoleMode), VP_ROW(GetConsoleOutputCP),
     VP_ROW(OutputDebugStringA), VP_ROW(OutputDebugStringW), VP_ROW(GetEnvironmentStringsW),
-    VP_ROW(FreeEnvironmentStringsW), VP_ROW(lstrlenW), VP_ROW(CompareStringOrdinal), VP_ROW(FormatMessageW),
+    VP_ROW(FreeEnvironmentStringsW), VP_ROW(lstrlenW), VP_ROW(lstrcpyW), VP_ROW(GlobalMemoryStatusEx), VP_ROW(HeapCreate), VP_ROW(HeapDestroy), VP_ROW(CompareStringOrdinal), VP_ROW(FormatMessageW),
     VP_ROW(WideCharToMultiByte), VP_ROW(MultiByteToWideChar),
 };
 const Table kTable = table_of(kRows);

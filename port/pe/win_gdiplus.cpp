@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "../web/picture.h"
+#include "fine_bits.h"
 #include "gdip.h"
 #include "host_api.h"
 #include "win.h"
@@ -176,21 +177,30 @@ int GdipCreatePen1(uint32_t color, float width, int, void** out) {
 }
 int GdipDeletePen(void* p) { return drop<Pen>(p, Is::Pen); }
 
+Graphics* canvas(const Bits& to, bool straight) {
+    Graphics* const g = new Graphics;
+    g->to = to;
+    Bits fine;
+    if (straight || !fine_open(to, &fine)) return g;
+    g->fine = new Graphics;
+    g->fine->is = Is::Graphics, g->fine->to = fine, g->fine->zoom = kFine;
+    return g;
+}
 int GdipGetImageGraphicsContext(void* image, void** out) {
     Image* const i = as<Image>(image, Is::Image);
     if (!i || !i->bits.px) return kBadParameter;
-    Graphics* const g = new Graphics;
-    g->to = i->bits;
-    return give(g, Is::Graphics, out);
+    return give(canvas(i->bits, i->straight), Is::Graphics, out);
 }
 int GdipCreateFromHDC(void* dc, void** out) {
     Bits b;
     if (!dc_bits(dc, &b)) return kBadParameter;
-    Graphics* const g = new Graphics;
-    g->to = b;
-    return give(g, Is::Graphics, out);
+    return give(canvas(b, false), Is::Graphics, out);
 }
-int GdipDeleteGraphics(void* p) { return drop<Graphics>(p, Is::Graphics); }
+int GdipDeleteGraphics(void* p) {
+    const Graphics* const g = as<Graphics>(p, Is::Graphics);
+    if (g && g->fine) fine_close(g->to);
+    return drop<Graphics>(p, Is::Graphics);
+}
 int GdipSetPixelOffsetMode(void* h, int mode) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
     if (!g) return kBadParameter;
@@ -219,7 +229,22 @@ int GdipRotateWorldTransform(void* h, float degrees, int after) {
 
 int GdipResetClip(void* h) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
-    return g ? g->clipped = false, g->clip = {}, kOk : kBadParameter;
+    if (!g) return kBadParameter;
+    on_both(g, [](Graphics& to) { to.clipped = false, to.clip = {}; });
+    return kOk;
+}
+void clip_to(Graphics* g, const Shape& s, bool both) {
+    web::Mask m;
+    if (!s.path.pts.empty()) web::fill(placed(s.path, g->device()), 0, 0, g->to.w, g->to.h, &m, s.odd);
+    if (g->clipped && both)
+        for (int y = 0; y < m.h; y++)
+            for (int x = 0; x < m.w; x++) {
+                const int u = m.x + x - g->clip.x, v = m.y + y - g->clip.y;
+                const bool in = u >= 0 && v >= 0 && u < g->clip.w && v < g->clip.h;
+                uint8_t& c = m.cover[static_cast<size_t>(y) * static_cast<size_t>(m.w) + static_cast<size_t>(x)];
+                c = in ? static_cast<uint8_t>((c * g->clip.cover[static_cast<size_t>(v) * static_cast<size_t>(g->clip.w) + static_cast<size_t>(u)] + 127) / 255) : 0;
+            }
+    g->clipped = true, g->clip = static_cast<web::Mask&&>(m);
 }
 int GdipSetClipPath(void* h, void* path, int mode) {
     enum { kReplace = 0, kIntersect = 1 };
@@ -230,17 +255,7 @@ int GdipSetClipPath(void* h, void* path, int mode) {
         static bool told;
         if (!told) told = true, logf("[pe] GDI+: recorte combinado de otra forma (%d): se trata como interseccion", mode);
     }
-    web::Mask m;
-    if (!s->path.pts.empty()) web::fill(placed(s->path, g->device()), 0, 0, g->to.w, g->to.h, &m, s->odd);
-    if (g->clipped && mode != kReplace)
-        for (int y = 0; y < m.h; y++)
-            for (int x = 0; x < m.w; x++) {
-                const int u = m.x + x - g->clip.x, v = m.y + y - g->clip.y;
-                const bool in = u >= 0 && v >= 0 && u < g->clip.w && v < g->clip.h;
-                uint8_t& c = m.cover[static_cast<size_t>(y) * static_cast<size_t>(m.w) + static_cast<size_t>(x)];
-                c = in ? static_cast<uint8_t>((c * g->clip.cover[static_cast<size_t>(v) * static_cast<size_t>(g->clip.w) + static_cast<size_t>(u)] + 127) / 255) : 0;
-            }
-    g->clipped = true, g->clip = static_cast<web::Mask&&>(m);
+    on_both(g, [&](Graphics& to) { clip_to(&to, *s, mode != kReplace); });
     return kOk;
 }
 
@@ -250,14 +265,19 @@ void remember(Graphics* g, const web::Path& p, uint32_t color) {
     for (const web::Pt& q : p.pts) a.x0 = fminf(a.x0, q.x), a.y0 = fminf(a.y0, q.y), a.x1 = fmaxf(a.x1, q.x), a.y1 = fmaxf(a.y1, q.y);
     g->last = a;
 }
+void fill_shape(Graphics* g, const web::Path& shape, uint32_t color, bool odd) {
+    on_both(g, [&](Graphics& to) {
+        const web::Path there = placed(shape, to.device());
+        remember(&to, there, color);
+        fill(to, there, {multiplied(color), nullptr, nullptr}, odd);
+    });
+}
 int GdipFillPath(void* h, void* brush, void* path) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
     const Brush* const b = as<Brush>(brush, Is::Brush);
     const Shape* const s = as<Shape>(path, Is::Path);
     if (!g || !b || !s) return kBadParameter;
-    const web::Path there = placed(s->path, g->device());
-    remember(g, there, b->color);
-    fill(*g, there, {multiplied(b->color), nullptr, nullptr}, s->odd);
+    fill_shape(g, s->path, b->color, s->odd);
     return kOk;
 }
 int GdipFillRectangle(void* h, void* brush, float x, float y, float w, float height) {
@@ -267,47 +287,51 @@ int GdipFillRectangle(void* h, void* brush, float x, float y, float w, float hei
     const web::Pt corners[4] = {{x, y}, {x + w, y}, {x + w, y + height}, {x, y + height}};
     web::Path p;
     p.piece(corners, 4);
-    const web::Path there = placed(p, g->device());
-    remember(g, there, b->color);
-    fill(*g, there, {multiplied(b->color), nullptr, nullptr}, false);
+    fill_shape(g, p, b->color, false);
     return kOk;
 }
 int GdipGraphicsClear(void* h, uint32_t color) {
-    const Graphics* const g = as<Graphics>(h, Is::Graphics);
+    Graphics* const g = as<Graphics>(h, Is::Graphics);
     if (!g) return kBadParameter;
-    for (int y = 0; y < g->to.h; y++)
-        for (int x = 0; x < g->to.w; x++) g->to.px[static_cast<int64_t>(y) * g->to.stride + x] = multiplied(color);
+    on_both(g, [&](Graphics& to) {
+        for (int y = 0; y < to.to.h; y++)
+            for (int x = 0; x < to.to.w; x++) to.to.px[static_cast<int64_t>(y) * to.to.stride + x] = multiplied(color);
+    });
     return kOk;
 }
-float half_width(const Pen& p, const web::Matrix& m) {
+float half_width(const Pen& p, const web::Matrix& m, float zoom) {
     const float w = p.width * m.size() / 2;
-    return w > 0.5f ? w : 0.5f;
+    return w > 0.5f * zoom ? w : 0.5f * zoom;
 }
 int GdipDrawPath(void* h, void* pen, void* path) {
-    const Graphics* const g = as<Graphics>(h, Is::Graphics);
+    Graphics* const g = as<Graphics>(h, Is::Graphics);
     const Pen* const p = as<Pen>(pen, Is::Pen);
     const Shape* const s = as<Shape>(path, Is::Path);
     if (!g || !p || !s) return kBadParameter;
-    const web::Matrix m = g->device();
-    const float r = half_width(*p, m);
-    web::Path line;
-    web::stroke(placed(s->path, m), r, r, &line);
-    fill(*g, line, {multiplied(p->color), nullptr, nullptr}, false);
+    on_both(g, [&](Graphics& to) {
+        const web::Matrix m = to.device();
+        const float r = half_width(*p, m, to.zoom);
+        web::Path line;
+        web::stroke(placed(s->path, m), r, r, &line);
+        fill(to, line, {multiplied(p->color), nullptr, nullptr}, false);
+    });
     return kOk;
 }
 int GdipDrawLine(void* h, void* pen, float x1, float y1, float x2, float y2) {
-    const Graphics* const g = as<Graphics>(h, Is::Graphics);
+    Graphics* const g = as<Graphics>(h, Is::Graphics);
     const Pen* const p = as<Pen>(pen, Is::Pen);
     if (!g || !p) return kBadParameter;
-    const web::Matrix m = g->device();
-    const web::Pt a = m.at(x1, y1), b = m.at(x2, y2);
-    const float dx = b.x - a.x, dy = b.y - a.y, n = sqrtf(dx * dx + dy * dy);
-    if (n < 1e-4f) return kOk;
-    const float r = half_width(*p, m) / n, nx = -dy * r, ny = dx * r;
-    const web::Pt q[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
-    web::Path line;
-    line.piece(q, 4);
-    fill(*g, line, {multiplied(p->color), nullptr, nullptr}, false);
+    on_both(g, [&](Graphics& to) {
+        const web::Matrix m = to.device();
+        const web::Pt a = m.at(x1, y1), b = m.at(x2, y2);
+        const float dx = b.x - a.x, dy = b.y - a.y, n = sqrtf(dx * dx + dy * dy);
+        if (n < 1e-4f) return;
+        const float r = half_width(*p, m, to.zoom) / n, nx = -dy * r, ny = dx * r;
+        const web::Pt q[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+        web::Path line;
+        line.piece(q, 4);
+        fill(to, line, {multiplied(p->color), nullptr, nullptr}, false);
+    });
     return kOk;
 }
 
@@ -460,33 +484,45 @@ struct Sample {
         return s.steps > 1 ? s.mean(x, y) : s.between(x, y);
     }
 };
-int GdipDrawImageRectRect(void* h, void* image, float x, float y, float w, float height, float sx, float sy, float sw, float sh, int, void*, void*, void*) {
+struct Box { float x, y, w, h; };
+void draw_image(Graphics& g, const Bits& bits, bool straight, const Box& to, const Box& from) {
     constexpr int kMostSteps = 8;
-    const Graphics* const g = as<Graphics>(h, Is::Graphics);
+    const web::Matrix m = g.device().then({to.w / from.w, 0, 0, to.h / from.h, to.x - from.x * to.w / from.w, to.y - from.y * to.h / from.h});
+    const float det = m.a * m.d - m.b * m.c;
+    if (fabsf(det) < 1e-9f) return;
+    Sample s{bits, {m.d / det, -m.b / det, -m.c / det, m.a / det, (m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det}, from.x, from.y, from.x + from.w, from.y + from.h, 1, straight, {}, {}};
+    s.x0 = s.x0 > 0 ? floorf(s.x0) : 0, s.y0 = s.y0 > 0 ? floorf(s.y0) : 0;
+    s.x1 = s.x1 < static_cast<float>(bits.w) ? ceilf(s.x1) : static_cast<float>(bits.w), s.y1 = s.y1 < static_cast<float>(bits.h) ? ceilf(s.y1) : static_cast<float>(bits.h);
+    if (s.x1 <= s.x0 || s.y1 <= s.y0) return;
+    const float shrink = 1 / sqrtf(fabsf(det));
+    s.steps = shrink <= 1.05f ? 1 : shrink >= kMostSteps ? kMostSteps : static_cast<int>(ceilf(shrink));
+    const float right = from.x + from.w, bottom = from.y + from.h;
+    const web::Pt corners[4] = {m.at(from.x, from.y), m.at(right, from.y), m.at(right, bottom), m.at(from.x, bottom)};
+    web::Path area;
+    area.piece(corners, 4);
+    const bool quick = m.b == 0 && m.c == 0 && !straight;
+    if (quick) {
+        web::Rect r;
+        area.bounds(&r);
+        const float last = static_cast<float>(g.to.w), left = r.x < 0 ? 0 : r.x > last ? last : r.x, end = r.right() < 0 ? 0 : r.right() > last ? last : r.right();
+        s.prepare(static_cast<int>(floorf(left)), static_cast<int>(ceilf(end)) + 1);
+    }
+    fill(g, area, {0, &Sample::at, &s, quick ? &Sample::line : nullptr}, false);
+}
+int GdipDrawImageRectRect(void* h, void* image, float x, float y, float w, float height, float sx, float sy, float sw, float sh, int, void*, void*, void*) {
+    Graphics* const g = as<Graphics>(h, Is::Graphics);
     Image* const i = as<Image>(image, Is::Image);
     if (!g || !i) return kBadParameter;
     if (w == 0 || height == 0 || sw <= 0 || sh <= 0) return kOk;
     if (!unpacked(i)) return kNoMemory;
-    const web::Matrix m = g->device().then({w / sw, 0, 0, height / sh, x - sx * w / sw, y - sy * height / sh});
-    const float det = m.a * m.d - m.b * m.c;
-    if (fabsf(det) < 1e-9f) return kOk;
-    Sample s{i->bits, {m.d / det, -m.b / det, -m.c / det, m.a / det, (m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det}, sx, sy, sx + sw, sy + sh, 1, i->straight, {}, {}};
-    s.x0 = s.x0 > 0 ? floorf(s.x0) : 0, s.y0 = s.y0 > 0 ? floorf(s.y0) : 0;
-    s.x1 = s.x1 < static_cast<float>(i->bits.w) ? ceilf(s.x1) : static_cast<float>(i->bits.w), s.y1 = s.y1 < static_cast<float>(i->bits.h) ? ceilf(s.y1) : static_cast<float>(i->bits.h);
-    if (s.x1 <= s.x0 || s.y1 <= s.y0) return kOk;
-    const float shrink = 1 / sqrtf(fabsf(det));
-    s.steps = shrink <= 1.05f ? 1 : shrink >= kMostSteps ? kMostSteps : static_cast<int>(ceilf(shrink));
-    const web::Pt corners[4] = {m.at(sx, sy), m.at(sx + sw, sy), m.at(sx + sw, sy + sh), m.at(sx, sy + sh)};
-    web::Path area;
-    area.piece(corners, 4);
-    const bool quick = m.b == 0 && m.c == 0 && !i->straight;
-    if (quick) {
-        web::Rect r;
-        area.bounds(&r);
-        const float last = static_cast<float>(g->to.w), from = r.x < 0 ? 0 : r.x > last ? last : r.x, to = r.right() < 0 ? 0 : r.right() > last ? last : r.right();
-        s.prepare(static_cast<int>(floorf(from)), static_cast<int>(ceilf(to)) + 1);
-    }
-    fill(*g, area, {0, &Sample::at, &s, quick ? &Sample::line : nullptr}, false);
+    const Box to{x, y, w, height}, from{sx, sy, sw, sh};
+    Bits twice;
+    const bool painted = g->fine && !i->straight && fine_same(i->bits, &twice);
+    on_both(g, [&](Graphics& on) {
+        if (painted && &on != g) draw_image(on, twice, false, to, {sx * kFine, sy * kFine, sw * kFine, sh * kFine});
+        else draw_image(on, i->bits, i->straight, to, from);
+    });
+    if (painted) fine_release(twice);
     return kOk;
 }
 int GdipDrawImageRect(void* h, void* image, float x, float y, float w, float height) {

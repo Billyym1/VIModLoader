@@ -25,15 +25,17 @@ const void* definition(Account a) {
     return nullptr;
 }
 
-MoneyResult say(const char* what, Account a, int64_t amount, MoneyResult r) {
+MoneyResult say(const char* what, const char* where, int64_t amount, MoneyResult r) {
     static const char* const kNames[] = {"hecho", "apagado", "el inventario no esta listo", "no hay bastante", "no cabe", "el juego no lo acepta"};
     if (!log()) return r;
     char line[160];
-    snprintf(line, sizeof line, "dinero: %s %lld de %s: %s", what, static_cast<long long>(amount), a == Account::BuckMe ? "BuckMe" : "efectivo",
+    snprintf(line, sizeof line, "dinero: %s %lld de %s: %s", what, static_cast<long long>(amount), where,
              kNames[static_cast<int>(r)]);
     log()(line);
     return r;
 }
+
+const char* name(Account a) { return a == Account::BuckMe ? "BuckMe" : "efectivo"; }
 
 MoneyResult take(Account from, int64_t amount) {
     if (!game().player || amount < 1) return MoneyResult::Off;
@@ -58,12 +60,12 @@ MoneyResult take(Account from, int64_t amount) {
 
 bool takes(const Slot& s) { return s.slot && s.place.a && s.place.b && s.amount > 0; }
 
-MoneyResult give(Account to, int64_t amount, int64_t* given) {
+MoneyResult give(const Account* to, int64_t amount, int64_t* given) {
     *given = 0;
     if (!game().player || amount < 1) return MoneyResult::Off;
     const uint64_t inv = mine();
-    const void* def = inv ? definition(to) : nullptr;
-    if (!def) return MoneyResult::NotReady;
+    const void* def = inv && to ? definition(*to) : nullptr;
+    if (!inv || (to && !def)) return MoneyResult::NotReady;
     const Search found(game().find_slots, inv, kHashMoney, amount, def);
     const uint64_t tx = found.ok ? open(inv, kHashEarn) : 0;
     if (!tx) return MoneyResult::Refused;
@@ -91,20 +93,35 @@ MoneyResult money_balance(Account from, int64_t* amount) {
     return MoneyResult::Ok;
 }
 
-MoneyResult money_room(Account to, int64_t amount, int64_t* fits) {
-    *fits = 0;
+static MoneyResult places(uint64_t find, Account a, int64_t amount, ItemPlaces* out) {
+    constexpr uint32_t kMost = sizeof out->at / sizeof out->at[0];
+    *out = {};
     if (!game().player || amount < 1) return MoneyResult::Off;
     const uint64_t inv = mine();
-    const void* def = inv ? definition(to) : nullptr;
+    const void* def = inv ? definition(a) : nullptr;
     if (!def) return MoneyResult::NotReady;
-    const Search found(game().find_slots, inv, kHashMoney, amount, def);
-    if (!found.ok) return MoneyResult::Refused;
-    for (uint32_t i = 0; i < found.list.count; i++)
-        if (takes(found.list.data[i])) *fits += found.list.data[i].amount;
-    return MoneyResult::Ok;
+    const Search found(find, inv, kHashMoney, amount, def);
+    for (uint32_t i = 0; found.ok && i < found.list.count; i++) {
+        const Slot& s = found.list.data[i];
+        if (!s.slot || !s.place.a || !s.place.b || s.amount < 0) continue;
+        if (out->count < kMost) out->at[out->count++] = s;
+        else out->at[kMost - 1].amount += s.amount;
+    }
+    return found.ok ? MoneyResult::Ok : MoneyResult::Refused;
+}
+MoneyResult money_stacks(Account from, int64_t amount, ItemPlaces* out) { return places(game().find_removals, from, amount, out); }
+MoneyResult money_places(Account to, int64_t amount, ItemPlaces* out) { return places(game().find_slots, to, amount, out); }
+
+MoneyResult money_room(Account to, int64_t amount, int64_t* fits) {
+    ItemPlaces p;
+    const MoneyResult r = money_places(to, amount, &p);
+    *fits = 0;
+    for (uint32_t i = 0; i < p.count; i++) *fits += p.at[i].amount;
+    return r;
 }
 
-MoneyResult money_take(Account from, int64_t amount) { return say("cobrar", from, amount, take(from, amount)); }
-MoneyResult money_give(Account to, int64_t amount, int64_t* given) { return say("ingresar", to, amount, give(to, amount, given)); }
+MoneyResult money_take(Account from, int64_t amount) { return say("cobrar", name(from), amount, take(from, amount)); }
+MoneyResult money_give(Account to, int64_t amount, int64_t* given) { return say("ingresar", name(to), amount, give(&to, amount, given)); }
+MoneyResult money_hand(int64_t amount, int64_t* given) { return say("dar", "lo que lleva", amount, give(nullptr, amount, given)); }
 
 }

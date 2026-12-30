@@ -6,7 +6,7 @@
 namespace vp {
 namespace ui {
 
-constexpr int kPictures = 32;
+constexpr int kPictures = 64;
 constexpr int kIconSide = 128, kIconsPerRow = 4, kIconCells = kIconsPerRow * kIconsPerRow;
 
 struct PictureCrop { uint16_t x, y, w, h; };

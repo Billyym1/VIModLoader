@@ -12,6 +12,8 @@ uint32_t keyask_extra(int slot);
 int keyask_slot(uint32_t vk);
 bool keyask_moves(uint32_t vk);
 void keyask_name(uint32_t vk, char* out, uint32_t room);
+void keyask_pad_read();
+bool keyask_quiet(uint32_t vk);
 void keyask_reset();
 
 }

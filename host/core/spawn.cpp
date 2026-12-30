@@ -186,7 +186,7 @@ uint32_t prepare(uint64_t type_hash, EntityRef* out) {
         fail(SpawnError::NotInScript);
         return 0;
     }
-    while (clock_stands_in())
+    while (clock_needs_own())
         if (!vpHostWait()) return fail(SpawnError::NotInScript), 0;
     g_dbg.program = current_program();
     if (!plausible(g_dbg.program)) {
@@ -263,9 +263,10 @@ SpawnState spawn_poll(ScriptHold* job, EntityRef* out) {
     return SpawnState::Done;
 }
 
-bool spawn_vehicle(uint64_t model, const float pos[3], float heading, EntityRef* out) {
+namespace {
+uint64_t ask_vehicle(uint64_t model, const float pos[3], float heading, EntityRef* out) {
     const uint32_t token = prepare(kVehicleTask, out);
-    if (token == 0) return false;
+    if (token == 0) return 0;
     uint64_t c[14] = {model, 0, 0, uint64_t{UINT32_MAX} << 32};
     memcpy(&c[4], pos, 12);
     memcpy(&c[6], &heading, 4);
@@ -273,7 +274,25 @@ bool spawn_vehicle(uint64_t model, const float pos[3], float heading, EntityRef*
     const float minus_one = -1.f;
     memcpy(reinterpret_cast<char*>(&c[10]) + 4, &minus_one, 4);
     c[13] = token;
-    return finish(invoke(kCreateVehicle, c, 14), out);
+    return invoke(kCreateVehicle, c, 14);
+}
+}
+
+bool spawn_vehicle(uint64_t model, const float pos[3], float heading, EntityRef* out) {
+    const uint64_t task = ask_vehicle(model, pos, heading, out);
+    return g_dbg.error == SpawnError::None && finish(task, out);
+}
+bool spawn_vehicle_begin(uint64_t model, const float pos[3], float heading, ScriptHold* job) {
+    EntityRef none;
+    const uint64_t task = ask_vehicle(model, pos, heading, &none);
+    return task != 0 && begin(task, job);
+}
+bool spawn_adopt(uint64_t task, ScriptHold* job) { return begin(task, job); }
+uint32_t spawn_type_now(uint64_t task_type) {
+    uint32_t token = 0;
+    const uint64_t program = clock_needs_own() ? 0 : script_program();
+    if (program) script_type(program, task_type, &token);
+    return token;
 }
 
 bool spawn_object(uint64_t model, const float pos[3], EntityRef* out) {

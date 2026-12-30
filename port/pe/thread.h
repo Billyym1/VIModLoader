@@ -10,8 +10,12 @@ namespace vp {
 namespace pe {
 
 constexpr int kThreads = 32, kFlsSlots = 128, kTlsModules = 16;
-constexpr int kTlsSlots = 17;
+constexpr int kTlsSlots = 18;
+constexpr int tls_slot(int module) { return module < 15 ? module + 1 : module + 2; }
+static_assert(tls_slot(0) == 1 && tls_slot(14) == 15 && tls_slot(kTlsModules - 1) == kTlsSlots - 1, "el 0 y el 16, del juego");
 constexpr uint32_t kForever = 0xffffffffu;
+
+constexpr uint32_t kProcessId = 0x1A2C;
 
 struct Teb {
     uint64_t seh, stack_base, stack_limit, sub_system, fiber, user, self;
@@ -45,6 +49,7 @@ bool threads_add_image(const Image* image);
 Thread* thread_now();
 Thread* thread_game();
 bool thread_enter(Thread* t);
+bool thread_stack(uint64_t* low, uint64_t* high);
 Thread* thread_create(MsFn<uint32_t, void*> start, void* arg);
 
 constexpr uint32_t kSkipMost = 10 * 60 * 1000;

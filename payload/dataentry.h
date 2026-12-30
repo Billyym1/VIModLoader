@@ -111,6 +111,30 @@ static int menu_on(int pid, uint64_t base) {
            slot_put(pid, g_game->told_slot, to) ? -1 : 0;
 }
 
+static int layer_seen(int pid, uint64_t at) {
+    uint32_t mark = 0;
+    for (uint64_t page = at & ~(GAME_PAGE - 1), end = at > LAYER_CODE_MAX ? at - LAYER_CODE_MAX : 0; page > end; page -= GAME_PAGE)
+        if (mem_read(pid, page, &mark, sizeof mark)) return 0;
+        else if (mark == VP_HEAD_MAGIC) return 1;
+    return 0;
+}
+static int pictures_on(int pid, uint64_t base) {
+    uint64_t to[2] = {0, 0}, was[GAME_PICTURE_SLOTS] = {0};
+    size_t n = 0;
+    if (mem_read(pid, base + offsetof(struct VpHead, picture_ask), to, sizeof to) || !to[0] || !to[1]) return -1;
+    for (; n < GAME_PICTURE_SLOTS && g_game->picture_slots[n].at; n++) {
+        const uint64_t game = g_game->picture_slots[n].fn;
+        if (mem_read(pid, g_game->picture_slots[n].at, &was[n], sizeof was[n]) || !was[n]) return -1;
+        if (was[n] != game && (g_only_data || was[n] >> 47 || !layer_seen(pid, was[n]))) return -1;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!slot_put(pid, g_game->picture_slots[i].at, to[g_game->picture_slots[i].fn != g_game->picture_slots[0].fn])) continue;
+        for (size_t k = 0; k <= i; k++) slot_put(pid, g_game->picture_slots[k].at, was[k]);
+        return -1;
+    }
+    return n ? 0 : -1;
+}
+
 static int move_layer(uint8_t* layer, size_t len, const uint8_t* sites, uint64_t count) {
     if (!g_shift) return 0;
     if (!count) { printf("fallo: esta capa no se puede mover de sitio\n"); return -1; }

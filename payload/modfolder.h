@@ -21,7 +21,7 @@
 #define DLL_PAGE 0x1000u
 
 enum { MOD_KEEP, MOD_DISK, MOD_BIG_DLL, MOD_OUT };
-struct ModFile { char *name, *path; uint64_t size, time; int order, where, asks, game; struct DiskView view; int loose, ours; };
+struct ModFile { char *name, *path; uint64_t size, time; int order, where, asks, game; struct DiskView view; int loose, ours; DiskMake made; };
 struct ModSet {
     struct ModFile* list;
     int count, room_count;
@@ -60,7 +60,7 @@ static int is_pack_part(const char* s) {
     return name_in(s, kEnds, 3) || strstr(s, ".o6tail.part");
 }
 static int is_pc_tool(const char* path) {
-    static const char* const kNames[] = {"ViceHook.dll", "vise_core.dll", "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll", "dinput8.dll", "winmm.dll", "version.dll"};
+    static const char* const kNames[] = {"ViceHook.dll", "vise_core.dll", "UiKit.dll", "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll", "dinput8.dll", "winmm.dll", "version.dll"};
     const char* const slash = strrchr(path, '/');
     const char* const name = slash ? slash + 1 : path;
     for (size_t i = 0; i < sizeof kNames / sizeof kNames[0]; i++) if (!strcasecmp(name, kNames[i])) return 1;
@@ -96,7 +96,7 @@ static void mods_note(struct ModSet* s, const char* path, const char* name, cons
         s->list = more, s->room_count = room;
     }
     struct ModFile* const f = &s->list[s->count];
-    *f = (struct ModFile){strdup(name), strdup(path), (uint64_t)st->st_size, windows_time(st), s->count, MOD_KEEP, 0, 0, {0}, 0, 0};
+    *f = (struct ModFile){strdup(name), strdup(path), (uint64_t)st->st_size, windows_time(st), s->count, MOD_KEEP, 0, 0, {0}, 0, 0, 0};
     if (strlen(name) >= MOD_NAME || !f->name || !f->path) { printf("mods: %s se queda fuera\n", name); s->skipped++, free(f->name), free(f->path); return; }
     s->count++;
 }
@@ -241,7 +241,7 @@ static void mods_choose(struct ModSet* s) {
     for (int i = 0; i < s->count; i++) {
         struct ModFile* const f = &s->list[i];
         if (is_mod_file(f->name)) mods_dll(s, f);
-        else if (f->view.front || f->loose || is_picture(f->name) || f->size > VP_KEEP_FILE || !line) f->where = MOD_DISK;
+        else if (f->view.front || f->made || f->loose || is_picture(f->name) || f->size > VP_KEEP_FILE || !line) f->where = MOD_DISK;
         else line[n++] = f;
         if (is_mod_file(f->name) && f->where == MOD_KEEP) bytes += f->size, kept++;
     }
@@ -308,9 +308,9 @@ static void mods_index(struct ModSet* s) {
     for (int i = 0; i < s->count; i++) {
         struct ModFile* const f = &s->list[i];
         if (f->where != MOD_DISK && f->where != MOD_BIG_DLL) continue;
-        disk_rows()[row] = (struct VpDiskFile){.size = f->size, .time = f->time, .name = at, .flags = (f->where == MOD_BIG_DLL ? VP_DISK_DLL : 0) | (f->game ? VP_DISK_GAME : 0)};
+        disk_rows()[row] = (struct VpDiskFile){.size = f->size, .time = f->time, .name = at, .flags = (f->where == MOD_BIG_DLL ? VP_DISK_DLL : 0) | (f->game ? VP_DISK_GAME : 0) | (f->made ? VP_DISK_HIDDEN : 0)};
         struct DiskSource* const from = &g_disk.from[row++];
-        from->path = strdup(f->path), from->view = f->view, f->view = (struct DiskView){0};
+        from->path = strdup(f->path), from->view = f->view, f->view = (struct DiskView){0}, from->make = f->made;
         memcpy(names + at, f->name, strlen(f->name) + 1), at += (uint32_t)strlen(f->name) + 1;
     }
     s->on_disk = (int)count;

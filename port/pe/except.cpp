@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "pc_absent.h"
+#include "pc_far.h"
 #include "pc_natives.h"
 #include "pcimage.h"
 #include "vectored.h"
@@ -403,11 +404,17 @@ void rethrown(Record* r, const Context& from) {
 const Table* except_table() { return &kTable; }
 
 static bool to_native(FaultRegs* r) {
-    uint64_t id;
-    if (!pc_holds(r->rip) || !pc_native_at(static_cast<uint32_t>(r->rip - pc_base()), &id)) return false;
-    r->reg[kRdx] = id;
+    uint64_t which;
+    if (!pc_holds(r->rip) || !pc_native_at(static_cast<uint32_t>(r->rip - pc_base()), &which)) return false;
+    r->reg[kRdx] = which;
     r->rip = pc_native_gate();
     return true;
+}
+
+static bool to_far(FaultRegs* r) {
+    const uint64_t fn = pc_holds(r->rip) ? pc_far_at(static_cast<uint32_t>(r->rip - pc_base())) : 0;
+    if (fn) r->rip = fn;
+    return fn != 0;
 }
 
 static void give_back(const Context& c, FaultRegs* r) {
@@ -417,7 +424,7 @@ static void give_back(const Context& c, FaultRegs* r) {
 }
 
 bool fault_handle(uint32_t code, uint64_t address, bool writing, FaultRegs* r) {
-    if (to_native(r) || (code == kAccessViolation && !writing && !pc_holds(r->rip) && pc_absent_read(address))) return true;
+    if (to_native(r) || to_far(r) || (code == kAccessViolation && !writing && !pc_holds(r->rip) && pc_absent_read(address))) return true;
     Context c{};
     memcpy(c.reg, r->reg, sizeof c.reg);
     memcpy(c.xmm, r->xmm, sizeof c.xmm);

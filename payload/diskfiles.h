@@ -22,7 +22,8 @@
 #define VIEW_PAGE 4096u
 struct DiskView { uint8_t *front, *order; uint32_t front_size, pages; };
 static void view_free(struct DiskView* v) { free(v->front), free(v->order), *v = (struct DiskView){0}; }
-struct DiskSource { char* path; uint64_t offset; struct DiskView view; };
+typedef int (*DiskMake)(uint32_t n, void* body);
+struct DiskSource { char* path; uint64_t offset; struct DiskView view; DiskMake make; };
 static struct {
     uint8_t* index;
     uint32_t size, count;
@@ -123,6 +124,7 @@ static int disk_read(uint32_t file, uint64_t at, uint32_t n, void* out) {
     struct stat st;
     if (file >= g_disk.count || at > disk_rows()[file].size || n > disk_rows()[file].size - at) return -1;
     const struct DiskSource* const s = &g_disk.from[file];
+    if (s->make) return -1;
     if (!s->path) {
         const int same = !fstat(g_disk.pak, &st) && st.st_size == g_disk.pak_was.st_size && st.st_mtime == g_disk.pak_was.st_mtime;
         return same ? read_at(g_disk.pak, out, n, (off_t)(s->offset + at)) : -1;
@@ -145,8 +147,10 @@ static int disk_get(uint32_t file, uint64_t at, uint32_t n, void* out) {
 }
 
 static uint32_t serve_read(int pid, const struct VpRead* r) {
-    static uint8_t body[VP_READ_MAX];
-    if (r->size > sizeof body || disk_get(r->file, r->at, r->size, body)) return VP_READ_FAILED;
+    static _Alignas(16) uint8_t body[VP_READ_MAX];
+    if (r->size > sizeof body) return VP_READ_FAILED;
+    const DiskMake make = r->file < g_disk.count ? g_disk.from[r->file].make : 0;
+    if (make ? mem_read(pid, r->dst, body, r->size) || make(r->size, body) : disk_get(r->file, r->at, r->size, body)) return VP_READ_FAILED;
     return mem_write(pid, r->dst, body, r->size) ? VP_READ_FAILED : VP_READ_DONE;
 }
 

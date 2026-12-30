@@ -6,13 +6,16 @@
 
 #include "../../host/core/game_clock.h"
 #include "../../host/core/native_bridge.h"
+#include "../../host/core/tick.h"
 #include "host_api.h"
 #include "../win32/pcimage.h"
+#include "pc_ahead.h"
 #include "pc_menu.h"
 #include "pc_places.h"
 #include "pc_pose.h"
 #include "pc_tuning.h"
 #include "pc_weather.h"
+#include "pc_people.h"
 #include "pc_script.h"
 #include "pc_tick.h"
 #include "pc_world.h"
@@ -64,7 +67,7 @@ bool give_tls(Thread* t, int module) {
     if (!block) return false;
     memcpy(block, m.tls_data, m.tls_size);
     memset(block + m.tls_size, 0, m.tls_zero);
-    t->tls[module] = block;
+    t->tls[tls_slot(module)] = block;
     return true;
 }
 
@@ -121,6 +124,7 @@ Thread* make_thread() {
         t->used = true;
         t->id = 0x1000 + 4 * static_cast<uint32_t>(i);
         t->teb.self = reinterpret_cast<uint64_t>(&t->teb);
+        t->teb.process_id = kProcessId;
         t->teb.thread_id = t->id;
         t->teb.stack_base = ~0ull;
         t->teb.tls = t->tls;
@@ -139,7 +143,7 @@ void tell_images(uint32_t reason) {
 }
 
 void free_tls(Thread* t) {
-    for (int m = 0; m < kTlsModules; m++) free(t->tls[m]), t->tls[m] = nullptr;
+    for (int m = 0; m < kTlsModules; m++) free(t->tls[tls_slot(m)]), t->tls[tls_slot(m)] = nullptr;
 }
 
 void finish(Thread* t) {
@@ -236,7 +240,7 @@ Thread* thread_now() { return g_now ? g_now : thread_game(); }
 bool threads_add_image(const Image* image) {
     if (!image->tls_index) return true;
     if (g_image_count == kTlsModules) return false;
-    *image->tls_index = static_cast<uint32_t>(g_image_count);
+    *image->tls_index = static_cast<uint32_t>(tls_slot(g_image_count));
     g_images[g_image_count++] = image;
     for (Thread* t : g_threads)
         if (t && t->used && !give_tls(t, g_image_count - 1)) return false;
@@ -247,6 +251,12 @@ bool thread_enter(Thread* t) {
     if (!t || !set_gs(&t->teb)) return false;
     g_now = t;
     g_entered = real_us();
+    return true;
+}
+
+bool thread_stack(uint64_t* low, uint64_t* high) {
+    if (!visiting()) return false;
+    *low = reinterpret_cast<uint64_t>(g_visit_stack), *high = *low + kVisitStack;
     return true;
 }
 
@@ -291,11 +301,13 @@ void thread_breathe() {
 static bool back_from(Thread* me, bool waited) {
     pc_script_frame();
     pc_world_frame();
+    pc_people_frame();
     pc_places_frame();
     pc_tuning_frame();
     pc_weather_frame();
     pc_menu_frame();
     pc_pose_frame();
+    pc_ahead_frame();
     pc_tick_frame();
     vicehook_frame();
     return thread_enter(me) && waited;
@@ -318,13 +330,15 @@ static void tell_share(const BridgeTurn& t, uint64_t us) {
 }
 static void tell_turns() {
     constexpr uint32_t kEach = 600;
-    constexpr int kMost = 6;
+    constexpr int kMost = 12;
     static ClockStats was;
+    static uint64_t waited_was;
     static int told;
     const ClockStats now = clock_stats();
     if (told == kMost || now.turns - was.turns < kEach) return;
-    told++, logf("[pe] turnos de los mods: %u fotogramas; en %u faltaba su guion y lo ha suplido otro, y %u se han perdido", now.turns - was.turns + now.missed - was.missed, now.stood - was.stood, now.missed - was.missed);
-    was = now;
+    const uint64_t waited = tick_stats().waited;
+    told++, logf("[pe] turnos de los mods: %u fotogramas; en %u faltaba su guion y lo ha suplido otro, en %u se ha esperado al dibujo, y %u se han perdido", now.turns - was.turns + now.missed - was.missed, now.stood - was.stood, static_cast<uint32_t>(waited - waited_was), now.missed - was.missed);
+    was = now, waited_was = waited;
 }
 static void tell_long_turn() {
     constexpr uint64_t kLong = 500000;
@@ -346,6 +360,7 @@ bool thread_yield(uint32_t ms) {
     if (visiting()) visit_ends(false);
     Thread* const me = thread_now();
     tell_long_turn();
+    pc_world_leave();
     if (me != g_painter && me != thread_game()) g_share.frame(host_ms(), real_us()), g_share.worked(real_us() - g_entered);
     return back_from(me, host_wait(ms));
 }

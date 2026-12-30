@@ -7,7 +7,7 @@
 namespace vp {
 namespace ui {
 
-constexpr size_t kOverlayMax = 2200;
+constexpr size_t kOverlayMax = 4096;
 constexpr uint32_t kHoldMs = 350;
 
 struct Item {

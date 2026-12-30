@@ -28,7 +28,8 @@ constexpr Name kNames[] = {{0x08, "Backspace"}, {0x09, "Tab"}, {0x0D, "Enter"}, 
 bool g_now[kKeys];
 uint8_t g_frames[kKeys];
 uint8_t g_extra[kPcKeyCount];
-bool g_listened;
+bool g_listened, g_pad_read;
+bool g_claimed[kKeys];
 
 bool is_key(uint32_t vk) {
     if (vk < 0x08 || vk >= 0xFF || (vk >= 0xC3 && vk <= 0xDA)) return false;
@@ -68,7 +69,9 @@ bool has_button(uint32_t vk) {
 void keyask_asked(uint32_t vk) { if (vk < kKeys && is_key(vk)) g_now[vk] = true; }
 void keyask_named(uint32_t vk) { if (g_listened) keyask_asked(vk); }
 void keyask_listened(bool someone) { g_listened = someone; }
-void keyask_claimed(uint32_t vk) { if (vk < kKeys && is_key(vk)) g_now[vk] = true, g_frames[vk] = kSteady; }
+void keyask_claimed(uint32_t vk) { if (vk < kKeys && is_key(vk)) g_now[vk] = g_claimed[vk] = true, g_frames[vk] = kSteady; }
+void keyask_pad_read() { g_pad_read = true; }
+bool keyask_quiet(uint32_t vk) { return g_pad_read && vk < kKeys && !g_claimed[vk]; }
 
 uint16_t keyask_frame() {
     int asked = 0;
@@ -106,7 +109,8 @@ void keyask_name(uint32_t vk, char* out, uint32_t room) {
 
 void keyask_reset() {
     memset(g_now, 0, sizeof g_now), memset(g_frames, 0, sizeof g_frames), memset(g_extra, 0, sizeof g_extra);
-    g_listened = false;
+    memset(g_claimed, 0, sizeof g_claimed);
+    g_listened = g_pad_read = false;
 }
 
 }
