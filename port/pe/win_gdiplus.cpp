@@ -99,10 +99,12 @@ void paint(const Graphics& g, const web::Mask& m, int at_x, int at_y, const Ink&
     }
 }
 void fill(const Graphics& g, const web::Path& p, const Ink& ink, bool odd) {
-    web::Mask m;
+    struct To { const Graphics& g; const Ink& ink; } to{g, ink};
     if (p.pts.empty()) return;
-    web::fill(p, 0, 0, g.to.w, g.to.h, &m, odd);
-    if (m.w) paint(g, m, 0, 0, ink, true);
+    web::fill_strips(p, 0, 0, g.to.w, g.to.h, odd, [](void* user, const web::Mask& strip) {
+        const To& t = *static_cast<const To*>(user);
+        paint(t.g, strip, 0, 0, t.ink, true);
+    }, &to);
 }
 
 namespace {
