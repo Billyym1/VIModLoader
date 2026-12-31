@@ -69,16 +69,27 @@ void Path::bounds(Rect* r) const {
     *r = {x0, y0, x1 - x0, y1 - y0};
 }
 
-void fill(const Path& p, int x0, int y0, int x1, int y1, Mask* out, bool odd) {
+// A whole screen at once asks the game for 8 MB, and the game closes itself when it has no memory left
+constexpr int kStripRows = 64;
+
+static bool room(const Path& p, int x0, int y0, int x1, int y1, Mask* out) {
     Rect b;
     p.bounds(&b);
     out->x = std::max(x0, static_cast<int>(floorf(b.x))), out->y = std::max(y0, static_cast<int>(floorf(b.y)));
     out->w = std::min(x1, static_cast<int>(ceilf(b.right())) + 1) - out->x;
     out->h = std::min(y1, static_cast<int>(ceilf(b.bottom())) + 1) - out->y;
-    if (out->w <= 0 || out->h <= 0) { out->w = out->h = 0, out->cover.clear(); return; }
-    const int w = out->w, h = out->h;
-    std::vector<float> sum(static_cast<size_t>((w + 2) * h), 0.f);
-    const float ox = static_cast<float>(out->x), oy = static_cast<float>(out->y), right = static_cast<float>(w);
+    if (out->w <= 0 || out->h <= 0) out->w = out->h = 0;
+    return out->h != 0;
+}
+
+void fill_strips(const Path& p, int x0, int y0, int x1, int y1, bool odd, void (*done)(void*, const Mask&), void* user) {
+    Mask strip;
+    if (!room(p, x0, y0, x1, y1, &strip)) return;
+    const int w = strip.w, h = strip.h, y_of_all = strip.y, most = std::min(h, kStripRows);
+    std::vector<float> sum(static_cast<size_t>((w + 2) * most));
+    strip.cover.resize(static_cast<size_t>(w * most));
+    int first = 0, end_row = 0;
+    const float ox = static_cast<float>(strip.x), oy = static_cast<float>(strip.y), right = static_cast<float>(w);
 
     const auto edge = [&](Pt a, Pt c) {
         a.x -= ox, a.y -= oy, c.x -= ox, c.y -= oy;
@@ -89,14 +100,16 @@ void fill(const Path& p, int x0, int y0, int x1, int y1, Mask* out, bool odd) {
         if (c.y <= 0 || a.y >= static_cast<float>(h)) return;
         if (a.y < 0) a.x -= a.y * slope, a.y = 0;
         float x = a.x;
-        const int last = std::min(h, static_cast<int>(ceilf(c.y)));
+        const int last = std::min(end_row, static_cast<int>(ceilf(c.y)));
+        if (last <= first) return;
         for (int y = static_cast<int>(a.y); y < last; y++) {
             const float top = std::max(static_cast<float>(y), a.y), dy = std::min(static_cast<float>(y + 1), c.y) - top;
             if (dy <= 0) continue;
             const float next = x + slope * dy, d = dy * dir;
             float l = std::min(x, next), r = std::max(x, next);
             x = next;
-            float* row = &sum[static_cast<size_t>(y * (w + 2))];
+            if (y < first) continue;
+            float* row = &sum[static_cast<size_t>((y - first) * (w + 2))];
             l = std::min(std::max(l, 0.f), right), r = std::min(std::max(r, 0.f), right);
             const float lf = floorf(l);
             const int li = static_cast<int>(lf), ri = static_cast<int>(ceilf(r));
@@ -123,29 +136,45 @@ void fill(const Path& p, int x0, int y0, int x1, int y1, Mask* out, bool odd) {
         for (uint32_t i = from; i < to; i++) edge(p.pts[i], p.pts[i + 1 < to ? i + 1 : from]);
         from = to;
     };
-    for (uint32_t e : p.ends) contour(e);
-    if (from < p.pts.size()) contour(static_cast<uint32_t>(p.pts.size()));
+    for (; first < h; first = end_row) {
+        end_row = std::min(h, first + kStripRows);
+        std::fill(sum.begin(), sum.end(), 0.f);
+        from = 0;
+        for (uint32_t e : p.ends) contour(e);
+        if (from < p.pts.size()) contour(static_cast<uint32_t>(p.pts.size()));
 
-    out->cover.resize(static_cast<size_t>(w * h));
-    for (int y = 0; y < h; y++) {
-        const float* row = &sum[static_cast<size_t>(y * (w + 2))];
-        uint8_t* to = &out->cover[static_cast<size_t>(y * w)];
-        float acc = 0;
-        const auto level = [&] {
-            float v = fabsf(acc);
-            if (odd && v > 1) v -= 2 * floorf(v / 2), v = v > 1 ? 2 - v : v;
-            return static_cast<uint8_t>(v >= 1 ? 255 : v * 255 + 0.5f);
-        };
-        constexpr int kRun = 8;
-        for (int x = 0; x < w;) {
-            uint64_t steps[kRun / 2];
-            if (x + kRun <= w && (memcpy(steps, row + x, sizeof steps), (steps[0] | steps[1] | steps[2] | steps[3]) == 0)) {
-                memset(to + x, level(), kRun), x += kRun;
-                continue;
+        strip.y = y_of_all + first, strip.h = end_row - first;
+        for (int y = 0; y < strip.h; y++) {
+            const float* row = &sum[static_cast<size_t>(y * (w + 2))];
+            uint8_t* to = &strip.cover[static_cast<size_t>(y * w)];
+            float acc = 0;
+            const auto level = [&] {
+                float v = fabsf(acc);
+                if (odd && v > 1) v -= 2 * floorf(v / 2), v = v > 1 ? 2 - v : v;
+                return static_cast<uint8_t>(v >= 1 ? 255 : v * 255 + 0.5f);
+            };
+            constexpr int kRun = 8;
+            for (int x = 0; x < w;) {
+                uint64_t steps[kRun / 2];
+                if (x + kRun <= w && (memcpy(steps, row + x, sizeof steps), (steps[0] | steps[1] | steps[2] | steps[3]) == 0)) {
+                    memset(to + x, level(), kRun), x += kRun;
+                    continue;
+                }
+                for (const int end = std::min(w, x + kRun); x < end; x++) acc += row[x], to[x] = level();
             }
-            for (const int end = std::min(w, x + kRun); x < end; x++) acc += row[x], to[x] = level();
         }
+        done(user, strip);
     }
+}
+
+void fill(const Path& p, int x0, int y0, int x1, int y1, Mask* out, bool odd) {
+    out->cover.clear();
+    if (!room(p, x0, y0, x1, y1, out)) return;
+    out->cover.reserve(static_cast<size_t>(out->w) * static_cast<size_t>(out->h));
+    fill_strips(p, x0, y0, x1, y1, odd, [](void* user, const Mask& strip) {
+        Mask& all = *static_cast<Mask*>(user);
+        all.cover.insert(all.cover.end(), strip.cover.begin(), strip.cover.begin() + static_cast<ptrdiff_t>(strip.w) * strip.h);
+    }, out);
 }
 
 void stroke(const Path& p, float hx, float hy, Path* out) {

@@ -31,6 +31,8 @@ struct Mask {
     int x = 0, y = 0, w = 0, h = 0;
     std::vector<uint8_t> cover;
 };
+// The same mask, a few rows at a time from top to bottom
+void fill_strips(const Path& p, int x0, int y0, int x1, int y1, bool odd, void (*done)(void* user, const Mask& strip), void* user);
 void fill(const Path& p, int x0, int y0, int x1, int y1, Mask* out, bool odd = false);
 void stroke(const Path& p, float half_x, float half_y, Path* out);
 void svg_path(const std::string& d, const Matrix& m, Path* out);
