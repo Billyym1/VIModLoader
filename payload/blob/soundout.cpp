@@ -5,6 +5,7 @@
 
 #include "host_slots.h"
 #include "sound.h"
+#include "tick.h"
 
 extern "C" void logLine(const char* text);
 
@@ -28,6 +29,7 @@ alignas(64) int16_t g_out[2][kBlock * 2];
 void* run(void*) {
     int errors = 0;
     for (int turn = 0;; turn ^= 1) {
+        sound_hold(tick_stopped());
         if (sound_mix(g_out[turn], kBlock)) __atomic_add_fetch(&g_loud, 1, __ATOMIC_RELAXED);
         const int result = g_way == SoundWay::Play ? GAME(int(int, const void*), sceAudioOutOutput)(g_port, g_out[turn]) : 0;
         if (g_way != SoundWay::Play) GAME(int(uint32_t), sceKernelUsleep)(kBlockUs);
