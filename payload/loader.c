@@ -117,6 +117,9 @@ static void tell_waiting(void) {
     tell_time("el juego sigue abierto, los mods aun no han empezado");
 }
 
+#ifdef MODS_FOLDER
+#include "starts.h"
+#endif
 static uint64_t g_log_seen;
 
 static void sync_files(int pid) {
@@ -518,6 +521,9 @@ static int start_host(int pid, uint64_t base, const struct Data* data, const str
     for (int ms = 0; ms < INIT_LIMIT_MS; ms += state && state != VP_INIT_WAIT && (state != VP_INIT_DATA || !sent || taken != VP_DATA_READY) ? INIT_POLL_MS : 0) {
         if (mem_read(pid, base + offsetof(struct VpHead, init_state), &state, 8)) {
             printf("el juego se cerro durante init\n");
+#ifdef MODS_FOLDER
+            if (mods == WAITING) starts_undo();
+#endif
             return GIVE_UP;
         }
         if (state && !drawn) drawn = 1, tell_time("primer dibujo del juego");
@@ -534,6 +540,9 @@ static int start_host(int pid, uint64_t base, const struct Data* data, const str
         if (mods == WAITING && settled()) {
             mods = GONE;
             tell_time("arrancan los mods");
+#ifdef MODS_FOLDER
+            starts_mods(now_ms());
+#endif
             warn_models(pid);
             if (let_mods_start(pid, base, h->frame_hook != 0)) { printf("no pude arrancar los mods\n"); break; }
         }
@@ -1033,31 +1042,6 @@ static void tell_taken(void) {
 #endif
 }
 
-#ifdef MODS_FOLDER
-#define STARTS_PATH "/data/viceport/arranques"
-#define STARTS_GOOD_MS 90000
-#define STARTS_TELL 2
-static int g_starts = -1;
-static void starts_write(int n) {
-    FILE* const f = fopen(STARTS_PATH, "w");
-    if (!f) return;
-    fprintf(f, "%d\n", n), fflush(f), fsync(fileno(f)), fclose(f);
-}
-static void starts_begin(void) {
-    static uint64_t counted;
-    int n = 0;
-    if (counted == g_born) return;
-    counted = g_born;
-    FILE* const f = fopen(STARTS_PATH, "r");
-    if (f) { if (fscanf(f, "%d", &n) != 1 || n < 0) n = 0; fclose(f); }
-    if (n >= STARTS_TELL) {
-        printf("las ultimas %d veces el juego no llego a durar\n", n);
-        notice("VIModLoader: the game closed early the last %d times.\nClose it, open VIModLoader and turn off or reset your mods.", n);
-    }
-    starts_write(g_starts = n + 1);
-}
-static void starts_good(void) { if (g_starts > 0) starts_write(g_starts = 0); }
-#endif
 #define STRANGE_LIMIT 30
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
@@ -1123,7 +1107,7 @@ int main(void) {
             sync_files(pid);
             print_counters(pid);
 #ifdef MODS_FOLDER
-            if (now_ms() - g_born >= STARTS_GOOD_MS) starts_good();
+            starts_look(now_ms());
 #endif
             if (!hook_present(pid)) { printf("hook perdido, reinstalo\n"); g_done = -1; }
             continue;
@@ -1137,7 +1121,7 @@ int main(void) {
         if (!can_enter(pid)) { entering = 1; continue; }
         base_glob = 0;
 #ifdef MODS_FOLDER
-        starts_begin();
+        starts_begin(g_born);
 #endif
         const int st = install(pid);
         if (st == INSTALLED) g_done = pid;
