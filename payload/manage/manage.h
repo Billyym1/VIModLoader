@@ -22,6 +22,8 @@ int manage_start(const struct ManageHooks* hooks, const struct ManagePaths* path
 int manage_show(void);
 int manage_pause(void);
 void manage_resume(void);
+int manage_grant(const char* wishes);
+int manage_note(const char* list);
 void manage_stop(void);
 
 #ifdef __cplusplus

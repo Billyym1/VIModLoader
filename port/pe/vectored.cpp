@@ -1,5 +1,6 @@
 #include "vectored.h"
 
+#include "gone.h"
 #include "win.h"
 
 namespace vp {
@@ -49,6 +50,10 @@ const Table kTable = table_of(kRows);
 
 const Table* vectored_table() { return &kTable; }
 
+void vectored_forget(const Gone& g) {
+    for (Slot& s : g_slots)
+        if (s.fn && g.holds(reinterpret_cast<const void*>(s.fn))) RemoveVectoredExceptionHandler(&s);
+}
 bool vectored_ask(void* record, Context* c) {
     if (g_asking) return false;
     g_asking = true;

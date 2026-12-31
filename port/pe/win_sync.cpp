@@ -1,3 +1,4 @@
+#include "gone.h"
 #include "host_api.h"
 #include "win.h"
 
@@ -33,7 +34,7 @@ bool grab(void* user) {
             Mutex* const m = static_cast<Mutex*>(o);
             if (m->owner && m->owner != thread_now()) return false;
             m->owner = thread_now();
-            m->depth++;
+            m->depth++, thread_locks(1);
             return true;
         }
         case Kind::Timer: {
@@ -161,7 +162,7 @@ int ResetEvent(void* h) {
 }
 void* CreateMutexA(void*, int owned, const char*) {
     Mutex* const m = make_object<Mutex>(Kind::Mutex);
-    if (m && owned) m->owner = thread_now(), m->depth = 1;
+    if (m && owned) m->owner = thread_now(), m->depth = 1, thread_locks(1);
     if (m) set_error(kErrNone);
     return give(m);
 }
@@ -169,6 +170,7 @@ void* CreateMutexW(void* s, int owned, const wchar_t*) { return CreateMutexA(s, 
 int ReleaseMutex(void* h) {
     Mutex* const m = handle_as<Mutex>(h, Kind::Mutex);
     if (!m || m->owner != thread_now()) return answer(false, kErrAccess);
+    thread_locks(-1);
     if (--m->depth == 0) m->owner = nullptr;
     return 1;
 }
@@ -200,17 +202,17 @@ bool word_free(void* at) { return *static_cast<volatile uint64_t*>(at) == 0; }
 void wait_free(uint64_t* word) {
     if (!thread_wait(&word_free, word, kForever) && *word) logf("[pe] cerrojo ocupado donde no se puede esperar: sigo sin el");
 }
-void AcquireSRWLockExclusive(uint64_t* lock) { wait_free(lock), *lock = 1; }
-void ReleaseSRWLockExclusive(uint64_t* lock) { *lock = 0; }
+void AcquireSRWLockExclusive(uint64_t* lock) { wait_free(lock), *lock = 1, thread_locks(1); }
+void ReleaseSRWLockExclusive(uint64_t* lock) { *lock = 0, thread_locks(-1); }
 bool word_shareable(void* at) { return !(*static_cast<volatile uint64_t*>(at) & 1); }
 void AcquireSRWLockShared(uint64_t* lock) {
     if (!thread_wait(&word_shareable, lock, kForever) && *lock & 1) logf("[pe] cerrojo ocupado donde no se puede esperar: sigo sin el");
-    *lock += 2;
+    *lock += 2, thread_locks(1);
 }
-void ReleaseSRWLockShared(uint64_t* lock) { if (*lock >= 2) *lock -= 2; }
+void ReleaseSRWLockShared(uint64_t* lock) { if (*lock >= 2) *lock -= 2, thread_locks(-1); }
 uint32_t no_thread(void*) { return ~0u; }
-uint8_t TryAcquireSRWLockExclusive(uint64_t* lock) { return *lock ? 0 : (*lock = 1, 1); }
-uint8_t TryAcquireSRWLockShared(uint64_t* lock) { return *lock & 1 ? 0 : (*lock += 2, 1); }
+uint8_t TryAcquireSRWLockExclusive(uint64_t* lock) { return *lock ? 0 : (*lock = 1, thread_locks(1), 1); }
+uint8_t TryAcquireSRWLockShared(uint64_t* lock) { return *lock & 1 ? 0 : (*lock += 2, thread_locks(1), 1); }
 void zero_word(uint64_t* word) { *word = 0; }
 
 struct Critical { void* debug; int32_t locks, depth; uint64_t owner; void* semaphore; uint64_t spins; };
@@ -222,10 +224,11 @@ int InitializeCriticalSectionEx(Critical* c, uint32_t, uint32_t) { return critic
 void EnterCriticalSection(Critical* c) {
     if (c->owner != thread_now()->id) wait_free(&c->owner), c->depth = 0;
     c->owner = thread_now()->id;
-    c->depth++;
+    c->depth++, thread_locks(1);
 }
 int TryEnterCriticalSection(Critical* c) { return c->owner && c->owner != thread_now()->id ? 0 : (EnterCriticalSection(c), 1); }
 void LeaveCriticalSection(Critical* c) {
+    thread_locks(-1);
     if (--c->depth <= 0) c->owner = 0, c->depth = 0;
 }
 void DeleteCriticalSection(Critical* c) { critical_init(c); }
@@ -233,11 +236,13 @@ void DeleteCriticalSection(Critical* c) { critical_init(c); }
 struct Turn { volatile uint64_t* count; uint64_t seen; };
 bool turned(void* user) { return *static_cast<Turn*>(user)->count != static_cast<Turn*>(user)->seen; }
 void WakeAllConditionVariable(uint64_t* v) { ++*v; }
-int SleepConditionVariableSRW(uint64_t* v, uint64_t* lock, uint32_t ms, uint32_t) {
+int SleepConditionVariableSRW(uint64_t* v, uint64_t* lock, uint32_t ms, uint32_t flags) {
+    constexpr uint32_t kShared = 1;
+    const bool shared = flags & kShared;
     Turn t{v, *v};
-    ReleaseSRWLockExclusive(lock);
+    shared ? ReleaseSRWLockShared(lock) : ReleaseSRWLockExclusive(lock);
     const bool ok = thread_wait(&turned, &t, ms);
-    AcquireSRWLockExclusive(lock);
+    shared ? AcquireSRWLockShared(lock) : AcquireSRWLockExclusive(lock);
     return answer(ok, 1460);
 }
 int SleepConditionVariableCS(uint64_t* v, Critical* c, uint32_t ms) {
@@ -307,6 +312,10 @@ bool handle_drop(void* h) {
     return true;
 }
 const Table* sync_table() { return &kTable; }
+void sync_forget(const Thread* t) {
+    for (Object* const o : g_handles)
+        if (o && o->kind == Kind::Mutex && static_cast<Mutex*>(o)->owner == t) static_cast<Mutex*>(o)->owner = nullptr, static_cast<Mutex*>(o)->depth = 0;
+}
 
 }
 }

@@ -306,6 +306,7 @@ void ui_set_late(bool on) { g_late = on; }
 
 void ui_after_scripts() {
     if (!g_running || !g_late) return;
+    if (vp::tick_in_pause()) screen_begin();
     finish_frame();
     if (extra_ready()) paint_screen();
 }

@@ -173,6 +173,7 @@ int f_failed(Stream* f) { return f && f->failed; }
 void f_clear(Stream* f) { if (f) f->ended = f->failed = false; }
 int f_buffer(Stream*, char*, int, uint64_t) { return 0; }
 void f_lock(Stream*) {}
+void crt_lock(int) {}
 
 int removes(const wchar_t* path) {
     static const auto fn = windows_fn<MsFn<int, const wchar_t*>>("DeleteFileW");
@@ -260,7 +261,7 @@ const Row kRows[] = {
     VP_ROW_AS("ungetc", f_ungetc), VP_ROW_AS("fputs", f_puts), VP_ROW_AS("puts", f_put_line), VP_ROW_AS("putchar", f_put_char), VP_ROW_AS("fgets", f_gets),
     VP_ROW_AS("fseek", f_seek_short), VP_ROW_AS("_fseeki64", f_seek), VP_ROW_AS("ftell", f_tell_short), VP_ROW_AS("_ftelli64", f_tell), VP_ROW_AS("rewind", f_rewind),
     VP_ROW_AS("fgetpos", f_getpos), VP_ROW_AS("fsetpos", f_setpos), VP_ROW_AS("feof", f_ended), VP_ROW_AS("ferror", f_failed), VP_ROW_AS("clearerr", f_clear), VP_ROW_AS("setvbuf", f_buffer),
-    VP_ROW_AS("_lock_file", f_lock), VP_ROW_AS("_unlock_file", f_lock),
+    VP_ROW_AS("_lock_file", f_lock), VP_ROW_AS("_unlock_file", f_lock), VP_ROW_AS("_lock", crt_lock), VP_ROW_AS("_unlock", crt_lock),
     VP_ROW_AS("remove", removes_plain), VP_ROW_AS("_unlink", removes_plain), VP_ROW_AS("_wremove", removes), VP_ROW_AS("_wunlink", removes), VP_ROW_AS("_mkdir", makes_plain), VP_ROW_AS("_wmkdir", makes),
     VP_ROW_AS("_access", access_plain), VP_ROW_AS("_waccess", access),
     VP_ROW_AS("__stdio_common_vfprintf", f_printf), VP_ROW_AS("__stdio_common_vfprintf_s", f_printf), VP_ROW_AS("__stdio_common_vfwprintf", f_wprintf),

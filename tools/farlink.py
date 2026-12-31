@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import mmap
 import os
 import re
 import struct
@@ -30,7 +31,7 @@ def sections(elf):
     size, count, names = struct.unpack_from('<HHH', elf, 58)
     raw = [struct.unpack_from('<IIQQQQIIQQ', elf, shoff + i * size) for i in range(count)]
     text = raw[names][4]
-    return [(elf[text + s[0]:elf.index(b'\0', text + s[0])].decode(), *s[1:]) for s in raw]
+    return [(elf[text + s[0]:elf.find(b'\0', text + s[0])].decode(), *s[1:]) for s in raw]
 
 
 def image(elf, parts, base):
@@ -49,7 +50,7 @@ def symbol(elf, all_sections, name):
     texts = all_sections[table[6]][4]
     for o in range(table[4], table[4] + table[5], 24):
         at, _, _, _, value, _ = struct.unpack_from('<IBBHQQ', elf, o)
-        if elf.startswith(name + b'\0', texts + at):
+        if elf[texts + at:texts + at + len(name) + 1] == name + b'\0':
             return value
     return 0
 
@@ -62,7 +63,8 @@ def pak_marks(path):
 
 
 def main(elf_path, bin_path, pak_path=None):
-    elf, far = open(elf_path, 'rb').read(), far_base()
+    with open(elf_path, 'rb') as f:
+        elf, far = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ), far_base()
     all_sections = sections(elf)
     used = [s for s in all_sections if s[2] & ALLOC]
     near, _ = image(elf, [s for s in used if s[3] < far], 0)

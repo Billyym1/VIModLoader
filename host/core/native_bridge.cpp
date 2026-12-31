@@ -13,7 +13,7 @@ ArgFilter g_arg_filter = nullptr;
 ResultFilter g_result_filter = nullptr;
 bool (*g_before)() = nullptr;
 void (*g_after)() = nullptr;
-uint64_t g_pending_id = 0;
+uint64_t g_pending_id = 0, g_busy = 0;
 
 bool g_pending_valid = false;
 NativeTarget g_pending{0, 0, nullptr};
@@ -112,6 +112,7 @@ bool bridge_resolve_default(uint64_t id, NativeTarget* out) {
 }
 
 BridgeStats bridge_stats() { return g_stats; }
+uint64_t bridge_busy() { return g_busy; }
 
 void bridge_reset() {
     g_resolver = nullptr;
@@ -167,7 +168,10 @@ uint64_t* vp_impl_nativeCall() {
     const uint64_t from = __builtin_ia32_rdtsc();
     gap_until(from, id);
     const bool around = g_before && g_before();
+    const uint64_t outer = g_busy;
+    g_busy = id;
     const CallResult r = call(t.handler_va, t.lock_va, args, argc, g_ret);
+    g_busy = outer;
     if (around) g_after();
     g_last_end = __builtin_ia32_rdtsc(), g_last_id = id;
     spend(id, g_last_end - from);

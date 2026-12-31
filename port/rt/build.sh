@@ -9,7 +9,7 @@ PORT_WANT=
 port_cc() {
   src=$1; obj=$2; shift 2
   PORT_WANT="$PORT_WANT $obj"
-  $CLANG $PORT_FLAGS "$@" -c "$src" -o "$P/$obj.o" &
+  compile "$P/$obj.o" $CLANG $PORT_FLAGS "$@" -c "$src"
 }
 
 FAR_FLAGS="-mcmodel=medium -mlarge-data-threshold=0 -fno-asynchronous-unwind-tables -fno-unwind-tables"
@@ -22,13 +22,14 @@ far_cc() {
 
 port_finish() {
   port_cc "$VP/port/rt/rt.cpp" p_rt -fno-builtin
-  for f in vfs vfs_disk folders gamestore libc libc_files; do port_cc "$VP/port/rt/$f.cpp" "p_$f" -fno-builtin; done
+  for f in vfs vfs_disk fresh folders gamestore libc libc_files; do port_cc "$VP/port/rt/$f.cpp" "p_$f" -fno-builtin; done
   port_cc "$VP/port/rt/bigmem.cpp" p_bigmem -fno-builtin -I"$GAME"
   for f in cxx cxx_threads; do port_cc "$VP/port/rt/$f.cpp" "p_$f"; done
   wait
   $CLANG --target=x86_64-unknown-freebsd -c "$GAME/game_imports.S" -o "$P/p_imports.o"
   printf '    .section .lrodata.bundle,"al",@progbits\n    .globl vp_bundle\n    .hidden vp_bundle\n    .balign 16\nvp_bundle:\n    .incbin "%s"\n    .globl vp_bundle_end\n    .hidden vp_bundle_end\nvp_bundle_end:\n    .section .data.bundle,"aw",@progbits\n    .globl vp_bundle_at\n    .hidden vp_bundle_at\n    .balign 8\nvp_bundle_at:\n    .quad vp_bundle, vp_bundle_end\n' "$OUT/bundle.bin" > "$OUT/bundle.S"
   $CLANG --target=x86_64-unknown-freebsd -c "$OUT/bundle.S" -o "$P/p_bundle.o"
-  $CLANG $FLAGS -c "$VP/port/rt/host_api.cpp" -o "$P/p_host_api.o"
+  compile "$P/p_host_api.o" $CLANG $FLAGS -c "$VP/port/rt/host_api.cpp"
+  compile_wait
   for o in $PORT_WANT; do [ -f "$P/$o.o" ] || { echo "no compilo: $o"; exit 1; }; done
 }

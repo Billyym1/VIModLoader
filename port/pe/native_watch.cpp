@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "gone.h"
 #include "host_api.h"
 #include "thread.h"
 
@@ -92,6 +93,12 @@ void native_watch_frame() {
     if (!g_told && __atomic_load_n(&g_lost, __ATOMIC_RELAXED)) g_told = true, host_log("[pe] nativeWatch: el juego llama demasiado a ese native, y se pierden avisos");
 }
 
+void native_watch_forget(const Gone& g) {
+    int kept = 0;
+    for (int i = 0; i < g_count; i++)
+        if (!g.holds(reinterpret_cast<const void*>(g_watching[i].fn))) g_watching[kept++] = g_watching[i];
+    g_count = kept;
+}
 void native_watch_reset() { g_count = 0, g_first = g_next = g_lost = 0, g_told = g_lock = false, g_region = {}, g_region_at = 0; }
 
 }

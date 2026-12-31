@@ -14,14 +14,26 @@ rm -rf "$OUT"; mkdir -p "$OUT"; [ -n "${VP_GAME_DIR:-}" ] || rm -f "$VP/payload/
 
 FLAGS="--target=x86_64-unknown-freebsd -std=c++17 -O2 -fPIC -fvisibility=hidden -ffreestanding -fno-omit-frame-pointer \
  -ffile-prefix-map=$VP/= -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fdeclspec -DVP_PS5 -Wno-ignored-attributes \
- -DVP_MOD_SOURCE=\"$MOD\" -I$VP/payload/blob/inc -I$VP/payload/blob -I$VP/port/rt -I$VP/host/core -I$VP/host/ui -I$GAME/template/ps5 -I$GAME -I$VP/game/common -I$VP/mods/template/SDK/inc -I$VP/tools/shim"
+ -I$VP/payload/blob/inc -I$VP/payload/blob -I$VP/port/rt -I$VP/host/core -I$VP/host/ui -I$GAME/template/ps5 -I$GAME -I$VP/game/common -I$VP/mods/template/SDK/inc -I$VP/tools/shim"
 
 [ -z "${PORT:-}" ] || FLAGS="$FLAGS -DVP_STACKS_OUTSIDE -DVP_HAS_WIN32"
 [ "${PORT:-}" != dll ] || FLAGS="$FLAGS -DVP_HAS_PE"
+MADE=
+compile() {
+  MADE="$MADE $1"
+  made=$1; shift; "$@" -o "$made" &
+}
+compile_wait() {
+  wait
+  for made in $MADE; do [ -f "$made" ] || { echo "no compilo: $made"; exit 1; }; done
+  MADE=
+}
 for f in "$VP"/host/core/*.cpp "$VP"/host/ui/*.cpp "$VP"/payload/blob/*.cpp; do
   case "$f" in *test*|*lock_scan*) continue;; esac
-  $CLANG $FLAGS -c "$f" -o "$OUT/$(basename "${f%.cpp}").o"
+  mod=; case "$f" in */payload/blob/blob.cpp) mod="-DVP_MOD_SOURCE=\"$MOD\"";; esac
+  compile "$OUT/$(basename "${f%.cpp}").o" $CLANG $FLAGS ${mod:+"$mod"} -c "$f"
 done
+wait
 $CLANG --target=x86_64-unknown-freebsd -c "$VP/host/core/native_call_x64.S" -o "$OUT/native_call_x64.o"
 $CLANG --target=x86_64-unknown-freebsd -c "$VP/host/core/fiber_x64.S" -o "$OUT/fiber_x64.o"
 $CLANG --target=x86_64-unknown-freebsd -c "$VP/payload/blob/stub.S" -o "$OUT/stub.o"
@@ -31,6 +43,8 @@ if [ -n "${PORT:-}" ]; then
   . "$VP/port/$PORT/build.sh"
   rm -f "$OUT/shim.o"
 fi
+
+compile_wait
 
 OBJS="$(ls "$OUT"/*.o "$OUT"/port/*.o 2>/dev/null | grep -v '/all[.]o$') $(ls "$OUT"/port/far/*.o 2>/dev/null || true) $PORT_LIBS"
 $LD -r $OBJS -o "$OUT/all.o"

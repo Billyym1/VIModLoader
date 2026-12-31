@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -18,6 +19,7 @@
 #include "../convert/store.h"
 #include "../screen/screen_serve.h"
 #include "board.h"
+#include "ingame.h"
 #include "install.h"
 #include "saved.h"
 
@@ -52,6 +54,9 @@ struct State {
     std::map<std::string, uint32_t> ids;
     uint64_t stamp = 0;
     unsigned drives_seen = 0;
+
+    uint64_t noted = 0;
+    int noted_count = -1;
 };
 std::unique_ptr<State> g;
 
@@ -72,14 +77,15 @@ unsigned drives_now() {
     for (int i = 0; i < g->drives; i++) bits |= static_cast<unsigned>(drive_there(i, &home)) << i;
     return bits;
 }
-uint64_t stamp_now() {
-    uint64_t sum = change_time(g->saves);
-    for (const std::string& root : {g->folders.mods, g->folders.off, g->folders.mods + "/mods", g->folders.off + "/mods"}) {
+uint64_t stamp_of(uint64_t sum, const std::vector<std::string>& roots) {
+    for (const std::string& root : roots) {
         sum = sum * 31 + change_time(root);
         for (const std::string& name : names_in(root)) if (!rules_is_log(name)) sum = sum * 31 + change_time(root + "/" + name) + std::hash<std::string>()(name);
     }
     return sum;
 }
+uint64_t mods_stamp(uint64_t sum) { return stamp_of(sum, {g->folders.mods, g->folders.off, g->folders.mods + "/mods", g->folders.off + "/mods"}); }
+uint64_t stamp_now() { return mods_stamp(change_time(g->saves)); }
 uint32_t id_of(const Unit& u) {
     const std::string path = u.folder + "/" + u.pieces[0];
     struct stat st;
@@ -245,6 +251,38 @@ void run() {
     }
 }
 
+bool read_text(const char* path, std::string* out) {
+    constexpr size_t kMost = 1 << 20;
+    FILE* const f = fopen(path, "rb");
+    char part[4096];
+    for (size_t n; f && out->size() < kMost && (n = fread(part, 1, sizeof part, f)) > 0;) out->append(part, n);
+    if (f) fclose(f);
+    return f;
+}
+int note(const char* path) {
+    std::vector<std::string> drives, used = {g->folders.mods};
+    std::string home;
+    for (int i = 0; i < g->drives; i++) if (drive_there(i, &home) && is_real_folder(home + "/" + base_of(g->folders.mods))) drives.push_back(home + "/" + base_of(g->folders.mods));
+    const uint64_t now = stamp_of(mods_stamp(1), drives);
+    if (g->noted_count >= 0 && now == g->noted && is_there(path)) return g->noted_count;
+    std::vector<Unit> on = units_in(g->folders.mods), usb;
+    for (const std::string& d : drives) { used.push_back(d); for (Unit& u : units_in(d)) usb.push_back(std::move(u)); }
+    mark_needs(&on, used), mark_needs(&usb, used);
+    const std::string text = list_text(on, units_in(g->folders.off), usb);
+    FILE* const f = fopen(path, "wb");
+    const bool good = f && fwrite(text.data(), 1, text.size(), f) == text.size();
+    if ((f && fclose(f)) || !good) return -1;
+    g->noted = now;
+    return g->noted_count = static_cast<int>(std::count(text.begin(), text.end(), '\n'));
+}
+int grant_file(const char* path) {
+    std::string wishes;
+    if (!read_text(path, &wishes)) return 0;
+    const int done = grant(wishes, g->folders, [](const std::string& key, bool on, Why why) { say(std::string(on ? "encender " : "apagar ") + key + ", pedido en el juego: " + (why ? why : "hecho")); });
+    remove(path);
+    return done;
+}
+
 void* run_safe(void*) {
     try { run(); } catch (const std::exception& e) { say(std::string("se para: ") + e.what()); }
     return nullptr;
@@ -314,6 +352,12 @@ int manage_start(const ManageHooks* hooks, const ManagePaths* paths) {
 int manage_show(void) { return screen_show(); }
 int manage_pause(void) { return !g || g->quiet.try_lock(); }
 void manage_resume(void) { if (g) g->quiet.unlock(); }
+int manage_grant(const char* wishes) {
+    try { return g ? grant_file(wishes) : 0; } catch (const std::exception& e) { return say(std::string("lo pedido en el juego: ") + e.what()), 0; }
+}
+int manage_note(const char* list) {
+    try { return g ? note(list) : -1; } catch (const std::exception& e) { return say(std::string("la lista para el juego: ") + e.what()), -1; }
+}
 void manage_stop(void) {
     if (!g) return;
     g->stopping = true, g->meter.stop = true;

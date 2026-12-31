@@ -366,7 +366,9 @@ void ticks() {
         if (s.use != Use::Tick || s.owner->state != State::Running) continue;
         const double dt = s.last_ms ? (now - s.last_ms) / 1000.0 : 0.0;
         s.last_ms = now ? now : 1;
+        const uint64_t from = real_us();
         reinterpret_cast<vise_tick_fn>(s.fn)(s.user, dt);
+        thread_worked(s.owner->name, real_us() - from);
     }
 }
 void hud(MsFn<vise_status_t, int> luau_ui) {
@@ -384,6 +386,7 @@ bool init(Plugin& p) {
     p.host.ctx = &p;
     vise_plugin_info_v1 info{};
     info.size = sizeof info;
+    logf("[vise] %s: arranca", p.name);
     const vise_status_t s = entry(&p.host, &info);
     if (s != VISE_OK) return logf("[vise] %s no arranca: %s", p.name, vise_status_name(s)), false;
     logf("[vise] %s en marcha: %.*s %.*s", p.name, static_cast<int>(info.name.data ? info.name.len : 0), info.name.data ? info.name.data : "",

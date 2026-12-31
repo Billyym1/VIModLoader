@@ -5,6 +5,7 @@
 #include "except.h"
 #include "thread.h"
 #include "win.h"
+#include "../../host/core/native_bridge.h"
 #include "../../host/core/turn_meter.h"
 
 extern "C" {
@@ -81,26 +82,40 @@ uint32_t code_of(int sig) { return sig == kIll ? kIllegal : sig == kFpe ? kDivid
 constexpr uint64_t kGameReach = 160ull << 20, kLayerMost = 64ull << 20, kLowest = 0x400000;
 constexpr uint32_t kReadNoteUs = 1500000;
 constexpr uint32_t kMostTurns = 40000000;
-constexpr int kMostNotes = 4, kStackWords = 160, kPerLine = 8, kMostLines = 3;
+constexpr int kMostNotes = 4, kStackWords = 160, kPerLine = 8, kMostLines = 3, kRawWords = 24, kLineFull = 200;
 uint64_t g_game, g_layer;
 
-const char* whose(uint64_t v) { return v - g_layer < kLayerMost ? "capa" : v >= kLowest && v + kGameReach - g_game < 2 * kGameReach ? "juego" : nullptr; }
+const char* whose(uint64_t v) { return v - g_layer < kLayerMost ? "capa" : v >= kLowest && v >> 47 == 0 && v + kGameReach - g_game < 2 * kGameReach ? "juego" : nullptr; }
 uint64_t from_start(uint64_t v) { return v - g_layer < kLayerMost ? v - g_layer : v; }
+const Module* mod_at(uint64_t v) {
+    const Module* const m = module_at(reinterpret_cast<const void*>(v));
+    return m && m->image ? m : nullptr;
+}
 void note(int sig, const SigInfo* info, const FaultRegs& r) {
-    const char* const who = whose(r.rip);
-    logf("[cierre] senal %d en %s %#llx, direccion %#llx", sig, who ? who : "otro sitio", static_cast<unsigned long long>(from_start(r.rip)), static_cast<unsigned long long>(info->address));
+    const Module* const mod = mod_at(r.rip);
+    const char* const who = mod ? mod->name : whose(r.rip);
+    logf("[cierre] senal %d en %s %#llx, direccion %#llx", sig, who ? who : "otro sitio", static_cast<unsigned long long>(mod ? r.rip - reinterpret_cast<uint64_t>(mod->base) : from_start(r.rip)),
+         static_cast<unsigned long long>(info->address));
+    if (const uint64_t id = bridge_busy()) logf("[cierre] un mod estaba en el native %#llx", static_cast<unsigned long long>(id));
     for (int i = 0; i < kRegs; i += 4)
         logf("[cierre] r%d-%d: %#llx %#llx %#llx %#llx", i, i + 3, static_cast<unsigned long long>(r.reg[i]), static_cast<unsigned long long>(r.reg[i + 1]), static_cast<unsigned long long>(r.reg[i + 2]),
              static_cast<unsigned long long>(r.reg[i + 3]));
     const uint64_t sp = r.reg[kRsp];
     if (sp < kLowest || sp >> 47 || sp & 7) return;
     char line[256];
+    for (int i = 0; i < kRawWords; i += kPerLine) {
+        int n = 0;
+        for (int k = i; k < i + kPerLine; k++) n += snprintf(line + n, sizeof line - static_cast<size_t>(n), " %llx", static_cast<unsigned long long>(load(reinterpret_cast<const uint8_t*>(sp + static_cast<uint64_t>(k) * 8))));
+        logf("[cierre] pila +%#x:%s", i * 8, line);
+    }
     int n = 0, words = 0, lines = 0;
     for (int i = 0; i < kStackWords && lines < kMostLines; i++) {
         const uint64_t v = load(reinterpret_cast<const uint8_t*>(sp + static_cast<uint64_t>(i) * 8));
-        const char* const of = whose(v);
+        const Module* const mod = v < kLowest ? nullptr : mod_at(v);
+        const char* const of = mod ? nullptr : whose(v);
         if (of) n += snprintf(line + n, sizeof line - static_cast<size_t>(n), " %c%llx", of[0], static_cast<unsigned long long>(from_start(v))), words++;
-        if (words == kPerLine || (words && i == kStackWords - 1)) logf("[cierre] pila:%s", line), n = words = 0, lines++;
+        else if (mod) n += snprintf(line + n, sizeof line - static_cast<size_t>(n), " %.24s+%llx", mod->name, static_cast<unsigned long long>(v - reinterpret_cast<uint64_t>(mod->base))), words++;
+        if (words == kPerLine || n > kLineFull || (words && i == kStackWords - 1)) logf("[cierre] pila:%s", line), n = words = 0, lines++;
     }
 }
 void leave_note(int sig, const SigInfo* info, const uint8_t* context, bool last) {

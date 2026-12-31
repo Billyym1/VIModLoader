@@ -11,6 +11,9 @@ DLL_ROOM=$(python3 "$VP/tools/dllroom.py" "$OUT/dll/mods" "$OUT/dll/plugins" "$O
   for f in base raster font picture; do
     far_cc "$VP/port/web/$f.cpp" "w_$f" -Wall -Wextra -O2
   done
+port_cc "$VP/port/dll/mod_list.cpp" p_mod_list
+port_cc "$VP/port/dll/mod_page.cpp" p_mod_page -I"$VP/host/ui"
+port_cc "$VP/port/rt/pause_row.cpp" p_pause_row
 port_cc "$VP/port/dll/loose_files.cpp" p_loose_files -I"$VP/host/core"
 port_cc "$VP/port/dll/originals.cpp" p_originals -I"$VP/host/core"
 port_cc "$VP/port/dll/sheet_search.cpp" p_sheet_search -I"$VP/host/core"
@@ -20,10 +23,10 @@ done > "$OUT/letters.S"
 $CLANG --target=x86_64-unknown-freebsd -c "$OUT/letters.S" -o "$P/p_letters.o"
 
 PORT_FLAGS="$(echo "$PORT_FLAGS" | sed 's/x86_64-sie-ps5/x86_64-unknown-freebsd/; s/-fvisibility-nodllstorageclass=hidden//') \
- -msse4.1 -fshort-wchar -fdeclspec -I$VP/ref/vise/sdk/include -I$VP/ref/vise/core/include -I$VP/port/win32 -I$VP/port/pe -I$GAME -Wall -Wextra -DVP_DLL_ROOM=$DLL_ROOM"
+ -msse4.1 -fshort-wchar -fdeclspec -I$VP/ref/vise/sdk/include -I$VP/ref/vise/core/include -I$VP/port/win32 -I$VP/port/pe -I$GAME -Wall -Wextra"
 for f in "$VP"/port/pe/*.cpp; do
   case "$f" in */._*) continue;; esac
-  quick=; case "$f" in */win_gdiplus.cpp) quick=-O2;; esac
+  quick=; case "$f" in */win_gdiplus.cpp) quick=-O2;; */loader.cpp) quick=-DVP_DLL_ROOM=$DLL_ROOM;; esac
   port_cc "$f" "pe_$(basename "${f%.cpp}")" -fno-builtin-malloc $quick
 done
 port_cc "$VP/port/win32/win32.cpp" p_win32 -fno-builtin

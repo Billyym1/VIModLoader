@@ -1,7 +1,9 @@
 #pragma once
 #include <string>
 
+#include "../../host/ui/cost.h"
 #include "../web/raster.h"
+#include "page_tell.h"
 #include "win_gdi.h"
 
 namespace vp {
@@ -46,6 +48,9 @@ template <class T> int drop(void* p, Is is) {
     return delete t, kOk;
 }
 
+struct Painting : ui::CostIn {
+    explicit Painting(ui::Cost what) : ui::CostIn(what) { page_stroke(); }
+};
 template <class Draw> void on_both(Graphics* g, const Draw& draw) {
     draw(*g);
     if (g->fine) g->fine->world = g->world, g->fine->shift = g->shift, draw(*g->fine);

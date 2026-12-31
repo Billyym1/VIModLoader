@@ -25,6 +25,8 @@ struct TickStats {
     uint64_t queue_drops;
     uint64_t gated;
     uint64_t waited;
+    uint64_t began;
+    uint64_t took;
 };
 
 bool queue_push(WorkFn fn, void* user);
@@ -69,6 +71,7 @@ constexpr int kRounds = 2;
 bool vpWaitTurn();
 bool vpHostWait();
 int script_slot();
+bool script_stop(int slot);
 bool script_in_host(int slot);
 
 void tick_reset();

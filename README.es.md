@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
-<a href="release/VImodloader-beta-0.36.elf">Descargar la beta 0.36</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
+<a href="release/VImodloader-beta-0.36.1.elf">Descargar la beta 0.36.1 (experimental)</a> · <a href="../../releases/tag/beta-0.36">Beta 0.36</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
@@ -11,7 +11,31 @@
 > - La consola puede apagarse (kernel panic).
 > - Solo para un jugador. No te conectes en línea con mods.
 
-## Novedades de la beta 0.36
+## Novedades de la beta 0.36.1 (experimental)
+
+> [!IMPORTANT]
+> **Esta versión es experimental y hay que probarla.** Solo la hemos usado un rato y en una consola. Si prefieres algo más asentado, quédate en la [beta 0.36](../../releases/tag/beta-0.36).
+>
+> **Necesitamos tu opinión**, también si todo va bien: [envía tu registro](../../issues/new?template=log.yml) y dinos tu firmware, la versión del juego y tus mods. Lo que más nos interesa saber:
+> - ¿Funciona junto con Leonida Menu?
+> - Al recargar un mod, ¿vuelve o se cierra el juego?
+> - ¿Arranca otra vez ps5-fg-ng?
+
+**Funciona junto con Leonida Menu.** Antes, tus mods podían no cargar si Leonida ya estaba en marcha. Apaga su propio cargador de mods de PC (Plugin Loader Menu → PC mods), envía primero Leonida y después VIModLoader: así lo hemos probado, con Leonida v0.8.
+
+**Tus mods, en el menú de pausa.** Abre Pausa → VIModLoader para ver los mods que están puestos y encenderlos o apagarlos. El cambio vale para la próxima vez que abras el juego.
+
+**Recargar un mod sin cerrar el juego (experimental).** En esa misma página, pulsa Cuadrado sobre un mod y vuelve al juego: se carga otra vez, con el fichero que haya ahora en la carpeta. Si el mod está apagado, se quita; eso solo lo hemos comprobado en un ordenador. Puede cerrar el juego, así que guarda antes. No vale para Homestead, para los mods de VISE ni para un mod que estuviera apagado al abrir el juego.
+
+Arreglado:
+- **La beta 0.36 impedía arrancar ps5-fg-ng** en la versión 01.002.001 del juego. De momento solo hemos comprobado el arreglo en un ordenador.
+- Los mods de VISE copiados sueltos en la carpeta de los mods cargaban, pero no hacían nada. Ahora arrancan.
+- El aviso de que tus modelos no se van a ver salía sin que pasara nada malo.
+- Si tus mods no caben en la memoria, ahora un aviso dice cuánto piden y cuánto hay.
+- Algunas funciones de Windows que les faltaban a los mods.
+- El registro dice ahora cuándo da tirones el juego y si los causa un mod, y qué mod estaba en marcha si el juego se cierra.
+
+### De la beta 0.36
 
 **Menús nítidos en televisores 4K.** Las letras grandes de los menús salían estiradas y borrosas. Ahora se dibujan a su tamaño real, y las ventanas pequeñas, como los avisos y las barras de Homestead, también van a 4K.
 
@@ -43,9 +67,10 @@ De la beta 0.35: funciona con Homestead 0.5.3, mods en Lua hechos para ViceHook,
 | Versión del juego | Firmware | Estado |
 |---|---|---|
 | 01.003.001 | 14.42 | nuestra consola principal, probada con la beta 0.36 |
+| 01.003.001 | 13.42 | nuestra segunda consola, probada con la beta 0.36.1 |
 | 01.003.001 | 14.40 | un usuario ha abierto Kerosene |
 | 01.002.001 | 14.42 | un usuario confirma que la beta 0.34 funciona |
-| 01.002.001 | 13.42 | nuestra segunda consola, probada con la beta 0.36 |
+| 01.002.001 | 13.42 | probada con la beta 0.36 |
 
 Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
 
@@ -53,14 +78,14 @@ Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
 
 1. **Cierra el juego**, y reinicia la consola si hay otra versión del cargador en marcha.
 2. **Copia los mods** a `/data/GTAVI-MODS`, o a una carpeta `GTAVI-MODS` en la raíz de un USB. Copia el mod en sí, no el zip ni la descarga entera: mira [qué archivos copiar](#qué-archivos-copiar).
-3. **Envía [`VImodloader-beta-0.36.elf`](release/VImodloader-beta-0.36.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
+3. **Envía [`VImodloader-beta-0.36.1.elf`](release/VImodloader-beta-0.36.1.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
    ```sh
-   nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.36.elf
+   nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.36.1.elf
    ```
 4. **Espera al aviso** «Mods ready. You can open the game now.» si usas modelos de vehículos. Se preparan una sola vez: 534 modelos tardan unos 70 segundos.
 5. **Abre el juego.** Un aviso dice qué mods han entrado. Para abrir cada uno, mira los [botones](#botones).
 
-Al enviar el cargador se abre la página de los mods en el navegador de la consola. Ahí se encienden, apagan, instalan y borran, con el juego cerrado.
+Al enviar el cargador se abre la página de los mods en el navegador de la consola. Ahí se encienden, apagan, instalan y borran, con el juego cerrado. Con el juego abierto, se encienden y apagan en Pausa → VIModLoader.
 
 El cargador también pone un **acceso a esa página, VIModLoader,** en el apartado Multimedia de la consola. Puede tardar unos segundos en salir, y solo se abre con el cargador en marcha: no lo arranca. Si lo borras, vuelve la próxima vez que envíes el cargador.
 

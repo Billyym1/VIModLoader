@@ -1,5 +1,6 @@
 #include <stdlib.h>
 
+#include "gone.h"
 #include "host_api.h"
 #include "win_sound.h"
 
@@ -332,6 +333,10 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* xaudio_table() { return &kTable; }
+void xaudio_forget(const Gone& g) {
+    for (Voice* const v : g_voices)
+        if (v && v->told && (g.holds(v->told) || g.holds(v->told->table))) DestroyVoice(v);
+}
 
 }
 }

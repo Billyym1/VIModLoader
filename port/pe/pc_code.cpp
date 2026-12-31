@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../win32/pcimage.h"
+#include "gone.h"
 #include "pc_ahead.h"
 #include "pc_camera.h"
 #include "pc_crowd.h"
@@ -306,6 +307,12 @@ bool pc_unhook(uint64_t rva) {
     if (!e) return false;
     __atomic_store_n(jump_of(*e), h->was, __ATOMIC_RELEASE);
     return *h = {}, true;
+}
+void pc_code_forget(const Gone& g) {
+    for (const Hooked& h : g_hooked) {
+        const Entry* const e = h.rva ? entry_at(h.rva) : nullptr;
+        if (e && g.holds(*jump_of(*e))) pc_unhook(h.rva);
+    }
 }
 bool pc_hooked(uint64_t rva) { return hooked_at(rva) != nullptr; }
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "pause_row.h"
 #include "pc_money.h"
 
 namespace vp {
@@ -13,6 +14,7 @@ void pc_menu_install(uint64_t image);
 uint64_t pc_menu_call(PcCall which);
 bool pc_menu_opens(uint64_t at, uint64_t size);
 void pc_menu_frame();
+void pc_menu_row(const RowWords& words, void (*chosen)());
 
 }
 }

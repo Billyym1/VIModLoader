@@ -4,8 +4,10 @@
 
 #include "asked.h"
 #include "bc7.h"
+#include "cost.h"
 #include "page_sheet.h"
 #include "surface_sheet.h"
+#include "tile_shelf.h"
 
 namespace vp {
 namespace ui {
@@ -14,10 +16,12 @@ namespace {
 constexpr int kBlocksInTile = kTileBlocks * kTileBlocks;
 constexpr int kMostCells = 600;
 constexpr int kPatience = 12;
+constexpr int kShelfDraws = 1800;
 constexpr int kEmptyDraws = 60;
 
 struct Tile {
     uint8_t bits[kTileBytes];
+    uint64_t kept;
     uint64_t whole;
     uint32_t mark[kBlocksInTile];
     int slot, step;
@@ -42,11 +46,16 @@ struct Surface {
 
 Surface g_all[kSurfaces];
 uint32_t g_top;
-int g_idle, g_hidden;
+int g_idle, g_hidden, g_unseen;
 void* (*g_take)(size_t);
 void (*g_give)(void*);
 SurfaceStats g_stats;
+TileShelf<Tile, kSurfaceShelf> g_shelf;
 
+void* room_for(size_t n) {
+    void* const p = g_take(n);
+    return p || !g_shelf.empty(g_give) ? p : g_take(n);
+}
 bool has(const Grid& g, const Tile* t) {
     for (int i = 0; g.cells && i < g.all(); i++)
         if (g.cells[i] == t) return true;
@@ -57,7 +66,8 @@ void drop(Grid* g, const Grid* keep, const Grid* and_keep = nullptr) {
         Tile* const t = g->cells[i];
         if (!t || (keep && has(*keep, t)) || (and_keep && has(*and_keep, t))) continue;
         sheet_give(t->slot);
-        g_give(t);
+        Tile* const out = t->kept ? g_shelf.put(t, t->kept) : t;
+        if (out) g_give(out);
     }
     if (g->cells) g_give(g->cells);
     *g = {};
@@ -140,6 +150,11 @@ struct Source {
         for (int y = y0; y < y1; y++) sum.add(px + static_cast<int64_t>(y) * stride + x0, x1 - x0);
         return sum.all();
     }
+    uint64_t key(int col, int row, uint64_t whole) const {
+        const int x = col * kTileInner - 1, y = row * kTileInner - 1;
+        const uint64_t right = static_cast<uint64_t>(x + kTileSide > w ? w - x : kTileSide), low = static_cast<uint64_t>(y + kTileSide > h ? h - y : kTileSide);
+        return stir(whole, right | low << 8 | uint64_t{x < 0} << 16 | uint64_t{y < 0} << 17) | 1;
+    }
     static constexpr int kMostAcross = 72;
     void looks(int row, int cols, const uint8_t* plan, uint64_t* out, void (*breathe)()) const {
         constexpr int kBetween = 8;
@@ -187,6 +202,9 @@ Tile* build(const Source& s, int col, int row, int step, uint64_t whole, Tile* o
     if (old && old->step != step) old = nullptr;
     if (breathe) breathe();
     if (old && whole && old->whole == whole) return g_stats.same++, old;
+    const uint64_t key = whole && step == 1 ? s.key(col, row, whole) : 0;
+    if (Tile* const kept = key ? g_shelf.take(key) : nullptr) return kept->slot = -1, g_stats.back++, kept;
+    const CostIn packing(Cost::Pack);
     Tile* t = old;
     for (int b = 0; b < kBlocksInTile; b++) {
         if (breathe && b % (kTileBlocks * kBetween) == 0) breathe();
@@ -195,7 +213,7 @@ Tile* build(const Source& s, int col, int row, int step, uint64_t whole, Tile* o
         const uint32_t mark = mark_of(p);
         if (t && t->mark[b] == mark) continue;
         if (t == old) {
-            t = static_cast<Tile*>(g_take(sizeof(Tile)));
+            t = static_cast<Tile*>(room_for(sizeof(Tile)));
             if (!t) return nullptr;
             if (old) memcpy(t, old, sizeof *t);
             else memset(t, 0, sizeof *t);
@@ -205,7 +223,7 @@ Tile* build(const Source& s, int col, int row, int step, uint64_t whole, Tile* o
         bc7_encode(p, t->bits + b * 16);
         g_stats.blocks++;
     }
-    if (t) t->whole = whole;
+    if (t) t->whole = whole, t->kept = key;
     return t;
 }
 
@@ -285,6 +303,7 @@ bool give_slots(Grid* g, int from, int to) {
     for (int i = from; i < to; i++) {
         Tile* const t = g->cells[i];
         if (!t || t->slot >= 0) continue;
+        const CostIn copying(Cost::Upload);
         t->slot = sheet_take(true);
         sheet_write(t->slot, t->bits);
         g_stats.uploads++;
@@ -402,6 +421,7 @@ bool surface_put(int id, const uint32_t* px, int w, int h, int stride, void (*br
     Surface* const s = get(id);
     if (!s || s->busy || !px || w <= 0 || h <= 0 || stride < w) return false;
     asked_window(id, px, w, h, stride, g_take);
+    const CostIn looking(Cost::Look);
     Source from{px, w, h, stride, w, h};
     Grid g;
     uint8_t plan[kMostCells];
@@ -411,10 +431,11 @@ bool surface_put(int id, const uint32_t* px, int w, int h, int stride, void (*br
     if (s->closing) return s->closing = false, surface_close(id), false;
     if (!fits) return false;
     const size_t bytes = static_cast<size_t>(g.cols * g.rows + rough_for(g)) * sizeof(Tile*);
-    g.cells = static_cast<Tile**>(g_take(bytes));
+    g.cells = static_cast<Tile**>(room_for(bytes));
     if (!g.cells) return g_stats.no_memory++, false;
     memset(g.cells, 0, bytes);
     s->busy = true;
+    bool changed = false;
     const Grid& last = s->next.cells ? s->next : s->shown;
     const bool alike = last.cells && last.w == g.w && last.h == g.h;
     bool ok = true;
@@ -423,10 +444,12 @@ bool surface_put(int id, const uint32_t* px, int w, int h, int stride, void (*br
     for (int i = 0; ok && i < g.cols * g.rows; i++) {
         const int col = i % g.cols, row = i / g.cols, step = plan[i] == kHalf ? 2 : 1;
         if (by_lines && !col) from.looks(row, g.cols, plan + i, whole, breathe);
+        changed = changed || !alike || (plan[i] == kNothing && last.cells[i]);
         if (plan[i] == kNothing) continue;
         const uint64_t sum = by_lines && step == 1 ? whole[col] : from.look(col * kTileInner - step, row * kTileInner - step, kTileSide * step);
         g.cells[i] = build(from, col, row, step, sum, alike ? last.cells[i] : nullptr, breathe);
         ok = g.cells[i] != nullptr;
+        changed = changed || (alike && g.cells[i] != last.cells[i]);
     }
     if (ok && s->shown.cells && without_slot(g, 0, g.all()) > sheet_free(false)) {
         const int across = rough_cols(g), n = rough_for(g);
@@ -437,11 +460,13 @@ bool surface_put(int id, const uint32_t* px, int w, int h, int stride, void (*br
     if (!ok) g_stats.no_memory++;
     if (!ok || s->closing) {
         drop(&g, &s->shown, &s->next);
+        if (!ok) g_shelf.empty(g_give);
         if (s->closing) s->closing = false, surface_close(id);
         return false;
     }
     drop(&s->next, &s->shown, &g);
     s->next = g, s->waited = 0;
+    g_stats.changes += changed;
     return true;
 }
 void surface_inline(int id) { if (Surface* const s = get(id)) s->in_list = true; }
@@ -450,6 +475,8 @@ void surface_draw(int id, SurfaceDraw draw) { if (surface_seen(id)) draw_one(g_a
 bool surface_pending(int id) { const Surface* const s = get(id); return s && s->next.cells; }
 
 void surface_paint(SurfaceDraw draw) {
+    g_unseen = any() && visible() ? 0 : g_unseen + 1;
+    if (g_unseen == kShelfDraws) g_shelf.empty(g_give);
     if (page_sheet_shown()) return;
     g_hidden = !any() || visible() ? 0 : g_hidden + 1;
     if (g_hidden == kEmptyDraws) surface_let_go();
@@ -497,6 +524,7 @@ void surface_without(SpriteTex tex, bool gone) {
 SurfaceStats surface_stats() { return g_stats.slots = sheet_used(), g_stats; }
 void surface_reset() {
     for (int i = 0; i < kSurfaces; i++) g_all[i].busy = false, surface_close(i);
+    g_shelf.empty(g_give), g_unseen = 0;
     sheet_reset();
     g_stats = SurfaceStats{}, g_top = 0, g_idle = g_hidden = 0;
 }

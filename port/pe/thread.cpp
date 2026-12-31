@@ -9,6 +9,8 @@
 #include "../../host/core/tick.h"
 #include "host_api.h"
 #include "../win32/pcimage.h"
+#include "gone.h"
+#include "hitch.h"
 #include "pc_ahead.h"
 #include "pc_menu.h"
 #include "pc_places.h"
@@ -41,12 +43,17 @@ Thread* g_waiting[kThreads];
 int g_first, g_waiting_count;
 uint32_t g_skipped;
 int g_skips;
+struct Slot { const void* code; Thread* thread; int held; };
+Slot g_slots[kMaxScripts];
 constexpr int kSkipsAFrame = 8;
 
 uint64_t g_entered;
 Turn g_turn;
 FrameShare g_share;
 Thread* g_painter;
+
+uint64_t g_tick_from, g_us_from, g_all_ticks, g_all_us;
+uint64_t g_rest_at;
 }
 uint64_t real_us() {
     int64_t tv[2] = {};
@@ -147,14 +154,34 @@ void free_tls(Thread* t) {
 }
 
 void finish(Thread* t) {
-    tell_images(kDetach);
+    t->locks++, tell_images(kDetach), t->locks--;
     free_tls(t);
     t->done = true;
     if (t->closed) t->used = false;
 }
 
+void count_from(Thread* t, ui::Cost at) {
+    ui::g_cost.mine = &t->cost, ui::cost_switch(at);
+    g_tick_from = ui::cost_ticks(), g_us_from = real_us();
+}
+ui::Cost count_stops() {
+    const ui::Cost was = ui::cost_switch(ui::Cost::Out);
+    if (ui::g_cost.mine) g_all_ticks += ui::cost_ticks() - g_tick_from, g_all_us += real_us() - g_us_from;
+    ui::g_cost.mine = nullptr, g_rest_at = 0;
+    return was == ui::Cost::Out ? ui::Cost::Mod : was;
+}
+
 void* g_back[kThreads][5];
 int slot_of(const Thread* t) { return static_cast<int>(t->id - 0x1000) / 4; }
+
+bool loads(const Thread* t) { return g_painter && t != g_painter && t != thread_game() && window_in_charge(); }
+void set_rest(const Thread* me) {
+    const double each = thread_us_per_tick();
+    g_rest_at = 0;
+    if (!loads(me) || each <= 0) return;
+    g_share.frame(host_ms(), real_us());
+    g_rest_at = g_tick_from + static_cast<uint64_t>(g_share.load_us() / each);
+}
 
 void run_thread() {
     if (g_waiting_count == 0) return;
@@ -162,11 +189,16 @@ void run_thread() {
     g_first = (g_first + 1) % kThreads;
     g_waiting_count--;
     if (!thread_enter(t)) return;
+    if (const int slot = script_slot(); slot >= 0) g_slots[slot] = {reinterpret_cast<const void*>(t->start), t, 0};
+    count_from(t, ui::Cost::Mod);
+    set_rest(t);
     if (!__builtin_setjmp(g_back[slot_of(t)])) {
-        tell_images(kAttach);
+        t->locks = 1, tell_images(kAttach), t->locks = 0;
         t->exit_code = t->start(t->arg);
     }
     finish(thread_now());
+    if (const int slot = script_slot(); slot >= 0) g_slots[slot] = {};
+    count_stops();
 }
 
 bool starting(const Thread* t) {
@@ -247,6 +279,47 @@ bool threads_add_image(const Image* image) {
     return true;
 }
 
+bool threads_image_changed(const Image* image) {
+    for (int m = 0; m < g_image_count; m++) {
+        if (g_images[m] != image) continue;
+        if (image->tls_index) *image->tls_index = static_cast<uint32_t>(tls_slot(m));
+        for (Thread* t : g_threads) {
+            if (!t || !t->used) continue;
+            free(t->tls[tls_slot(m)]), t->tls[tls_slot(m)] = nullptr;
+            if (image->base && !give_tls(t, m)) return false;
+        }
+        return true;
+    }
+    return threads_add_image(image);
+}
+
+void slot_runs(const void* code) {
+    const int slot = script_slot();
+    if (slot >= 0) g_slots[slot].code = code;
+}
+void slot_held(int more) {
+    const int slot = script_slot();
+    if (slot >= 0) g_slots[slot].held += more;
+}
+bool threads_stop(const Gone& g) {
+    for (int i = 0; i < kMaxScripts; i++)
+        if (g_slots[i].code && g.holds(g_slots[i].code) && (g_slots[i].held || script_in_host(i))) return false;
+    int scripts = 0, threads = 0;
+    for (int i = 0; i < kMaxScripts; i++) {
+        Slot& s = g_slots[i];
+        if (!s.code || !g.holds(s.code) || !script_stop(i)) continue;
+        Thread* const t = s.thread;
+        s = {}, t ? threads++ : scripts++;
+        if (!t) continue;
+        once_lost(t), sync_forget(t), free_tls(t);
+        if (g_painter == t) g_painter = nullptr;
+        t->locks = 0, t->waits = false, t->done = true;
+        if (t->closed) t->used = false;
+    }
+    logf("[pe] parados: guiones %d, hilos %d", scripts, threads);
+    return true;
+}
+
 bool thread_enter(Thread* t) {
     if (!t || !set_gs(&t->teb)) return false;
     g_now = t;
@@ -283,6 +356,27 @@ void thread_exit(uint32_t code) {
     __builtin_longjmp(g_back[slot_of(me)], 1);
 }
 
+static bool painting() {
+    constexpr uint64_t kMost = 1000000;
+    return g_painter->used && g_painter->stroke.at && !g_painter->waits && real_us() - g_painter->stroke.at < kMost;
+}
+static bool stand_aside(const Thread* me) {
+    for (int held = 0; me->heavy && loads(me); held++) {
+        g_share.frame(host_ms(), real_us());
+        if (!g_share.holds(painting(), held)) return true;
+        if (!host_wait(0)) return false;
+    }
+    return true;
+}
+void thread_rest() {
+    if (!g_rest_at || ui::cost_ticks() < g_rest_at || visiting()) return;
+    const Thread* const me = thread_now();
+    if (me->locks <= 0 && me != thread_game()) thread_yield(0);
+}
+void thread_locks(int more) {
+    Thread* const me = thread_now();
+    me->locks = me->locks + more > 0 ? me->locks + more : 0;
+}
 uint32_t thread_turn_us() {
     const bool in_charge = window_in_charge();
     const uint32_t turn = g_turn.us(in_charge, input_waiting());
@@ -290,6 +384,7 @@ uint32_t thread_turn_us() {
     g_share.frame(host_ms(), real_us());
     return g_share.us(turn, thread_now() == g_painter);
 }
+double thread_us_per_tick() { return g_all_ticks ? static_cast<double>(g_all_us) / static_cast<double>(g_all_ticks) : 0; }
 void thread_paints() { g_painter = thread_now(); }
 void thread_breathe() {
     if (visiting() || thread_now() == thread_game() || real_us() - g_entered <= thread_turn_us()) return;
@@ -298,7 +393,7 @@ void thread_breathe() {
     if (thread_yield(0) && !in_charge) g_turn.frame(g_entered - from);
 }
 
-static bool back_from(Thread* me, bool waited) {
+static bool back_from(Thread* me, bool waited, ui::Cost was) {
     pc_script_frame();
     pc_world_frame();
     pc_people_frame();
@@ -310,7 +405,10 @@ static bool back_from(Thread* me, bool waited) {
     pc_ahead_frame();
     pc_tick_frame();
     vicehook_frame();
-    return thread_enter(me) && waited;
+    const bool in = thread_enter(me);
+    count_from(me, was);
+    set_rest(me);
+    return in && waited;
 }
 static void tell_share(const BridgeTurn& t, uint64_t us) {
     constexpr uint64_t kWindow = 10000000;
@@ -340,6 +438,32 @@ static void tell_turns() {
     told++, logf("[pe] turnos de los mods: %u fotogramas; en %u faltaba su guion y lo ha suplido otro, en %u se ha esperado al dibujo, y %u se han perdido", now.turns - was.turns + now.missed - was.missed, now.stood - was.stood, static_cast<uint32_t>(waited - waited_was), now.missed - was.missed);
     was = now, waited_was = waited;
 }
+static Hitches g_hitches;
+static void tell_hitches() {
+    constexpr int kMost = 60;
+    static uint64_t seen, began, first_us, first_ticks;
+    static uint32_t counted;
+    static int told;
+    if (told == kMost || seen == frame() || host_in_pause()) return;
+    const TickStats now = tick_stats();
+    const ClockStats clock = clock_stats();
+    const uint64_t us = real_us(), ticks = __builtin_ia32_rdtsc();
+    const uint32_t count = clock.turns + clock.missed;
+    if (!first_us) first_us = us, first_ticks = ticks;
+    const double each = ticks > first_ticks ? static_cast<double>(us - first_us) / static_cast<double>(ticks - first_ticks) : 0;
+    if (seen + 1 == frame()) g_hitches.frame(count - counted, static_cast<uint64_t>(static_cast<double>(now.began - began) * each), static_cast<uint64_t>(static_cast<double>(now.took) * each));
+    seen = frame(), began = now.began, counted = count;
+    HitchReport r;
+    if (!g_hitches.report(us, &r)) return;
+    told++, logf("[pe] tirones en 10 s: %u, y %u por los mods; el peor, un fotograma de %u ms, con %u ms de mods; lo mas largo, %s, %u ms", r.count, r.ours, r.worst_ms, r.mods_ms, r.who ? r.who : "nadie", r.who_ms);
+}
+void thread_worked(const char* who, uint64_t us) { tell_hitches(), g_hitches.note(who, us); }
+static void note_turn(uint64_t us) {
+    constexpr uint64_t kWorth = 5000;
+    const int slot = us >= kWorth ? script_slot() : -1;
+    const Module* const mod = slot >= 0 && g_slots[slot].code ? module_at(g_slots[slot].code) : nullptr;
+    if (mod) g_hitches.note(mod->name, us);
+}
 static void tell_long_turn() {
     constexpr uint64_t kLong = 500000;
     static int told;
@@ -347,6 +471,8 @@ static void tell_long_turn() {
     const uint64_t us = real_us() - g_entered;
     tell_share(t, us);
     tell_turns();
+    tell_hitches();
+    note_turn(us);
     if (us < kLong || !t.since || told == 20) return;
     told++;
     const auto ms = [&](uint64_t ticks) { return static_cast<uint32_t>(static_cast<double>(us) * static_cast<double>(ticks) / static_cast<double>(t.since) / 1000); };
@@ -361,8 +487,12 @@ bool thread_yield(uint32_t ms) {
     Thread* const me = thread_now();
     tell_long_turn();
     pc_world_leave();
-    if (me != g_painter && me != thread_game()) g_share.frame(host_ms(), real_us()), g_share.worked(real_us() - g_entered);
-    return back_from(me, host_wait(ms));
+    const uint64_t worked = real_us() - g_entered;
+    if (me != g_painter && me != thread_game()) g_share.frame(host_ms(), real_us()), g_share.worked(worked);
+    me->heavy = worked >= FrameShare::kHeavy;
+    const ui::Cost was = count_stops();
+    const bool waited = host_wait(ms) && stand_aside(me);
+    return back_from(me, waited, was);
 }
 
 bool thread_visit(uint32_t wait_ms, void (*work)(void*), void* user) {
@@ -398,7 +528,9 @@ bool thread_pause(bool (*ready)(void*), void* user, uint32_t ms) {
     if (visiting()) visit_ends(false);
     const uint64_t used = real_us() - g_entered;
     if (me != thread_game() && used < thread_turn_us() / 2 && me->nap.paid(ms)) {
-        back_from(me, host_wait_turn());
+        const ui::Cost was = count_stops();
+        const bool waited = host_wait_turn();
+        back_from(me, waited, was);
         g_entered -= used;
         return ready(user);
     }

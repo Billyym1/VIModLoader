@@ -4,6 +4,7 @@
 
 #include "../win32/pcimage.h"
 #include "abi.h"
+#include "gone.h"
 #include "host_api.h"
 #include "pc_camera.h"
 #include "pc_player.h"
@@ -133,6 +134,11 @@ void pc_tick_busy(const void* who, int by) {
     for (Busy& b : g_busy)
         if (b.who == m || (!b.who && !to)) to = &b;
     if (m && to) to->who = m, to->turns += by;
+}
+void pc_tick_forget(const Gone& g) {
+    const Module* const m = module_at(reinterpret_cast<const void*>(g.base));
+    for (Busy& b : g_busy)
+        if (b.who == m) b = {};
 }
 void pc_tick_frame() {
     if (!g_running && any_changed()) pc_tick_watch();

@@ -174,7 +174,40 @@ int WritePrivateProfileStringW(const wchar_t* section, const wchar_t* key, const
     return answer(text.ok && out.ok && tail.ok && vfs_write(path, out.p ? out.p : "", out.n), kErrAccess);
 }
 
-const Row kRows[] = {VP_ROW(GetPrivateProfileStringW), VP_ROW(GetPrivateProfileIntW), VP_ROW(WritePrivateProfileStringW)};
+struct Wide {
+    wchar_t text[512] = {};
+    bool given;
+    explicit Wide(const char* s) : given(s) { if (s) MultiByteToWideChar(CP_UTF8, 0, s, -1, text, sizeof text / sizeof text[0]), text[sizeof text / sizeof text[0] - 1] = 0; }
+    const wchar_t* get() const { return given ? text : nullptr; }
+};
+uint32_t GetPrivateProfileStringA(const char* section, const char* key, const char* otherwise, char* out, uint32_t cap, const char* file) {
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    wchar_t* const wide = static_cast<wchar_t*>(malloc(size_t{cap} * sizeof(wchar_t)));
+    if (!wide) return 0;
+    const uint32_t n = GetPrivateProfileStringW(Wide(section).get(), Wide(key).get(), Wide(otherwise).get(), wide, cap, Wide(file).get());
+    const uint32_t ends = (!section || !key) && cap > 1 ? 2 : 1, error = GetLastError();
+    int bytes = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        char one[8];
+        const int pair = wide[i] >= 0xd800 && wide[i] < 0xdc00 && i + 1 < n ? 2 : 1;
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wide + i, pair, one, sizeof one, nullptr, nullptr);
+        if (size <= 0 || static_cast<uint32_t>(bytes + size) + ends > cap) break;
+        memcpy(out + bytes, one, static_cast<size_t>(size)), bytes += size, i += static_cast<uint32_t>(pair - 1);
+    }
+    free(wide);
+    memset(out + bytes, 0, ends);
+    return set_error(error), static_cast<uint32_t>(bytes);
+}
+uint32_t GetPrivateProfileIntA(const char* section, const char* key, int otherwise, const char* file) {
+    return GetPrivateProfileIntW(Wide(section).get(), Wide(key).get(), otherwise, Wide(file).get());
+}
+int WritePrivateProfileStringA(const char* section, const char* key, const char* value, const char* file) {
+    return WritePrivateProfileStringW(Wide(section).get(), Wide(key).get(), Wide(value).get(), Wide(file).get());
+}
+
+const Row kRows[] = {VP_ROW(GetPrivateProfileStringW), VP_ROW(GetPrivateProfileIntW), VP_ROW(WritePrivateProfileStringW),
+                     VP_ROW(GetPrivateProfileStringA), VP_ROW(GetPrivateProfileIntA), VP_ROW(WritePrivateProfileStringA)};
 const Table kTable = table_of(kRows);
 
 }

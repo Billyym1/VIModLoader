@@ -1,4 +1,5 @@
 #include "../../host/ui/keyask.h"
+#include "gone.h"
 #include "vicehook.h"
 
 extern "C" {
@@ -50,7 +51,7 @@ int mouse_state(MouseCells* out) {
     return 0;
 }
 constexpr int kClaims = 128, kAtOnce = 3;
-struct Claim { int id; uint8_t keys[kAtOnce]; char *owner, *label; };
+struct Claim { const void* base; int id; uint8_t keys[kAtOnce]; char *owner, *label; };
 Claim g_claims[kClaims];
 int g_claim_count, g_claim_id;
 bool same_keys(const Claim& a, const Claim& b) { return !memcmp(a.keys, b.keys, sizeof a.keys); }
@@ -85,6 +86,7 @@ int input_claim(void* module, const char* owner, const int* keys, int count, con
     if (n == 0 || g_claim_count == kClaims) return 0;
     if (n == 1) host_key_claim(c.keys[0]);
     const Module* const m = module_at(module);
+    c.base = m ? m->base : nullptr;
     c.id = ++g_claim_id;
     c.owner = keep_text(owner && *owner ? owner : m ? m->name : "a plugin"), c.label = keep_text(label && *label ? label : "(no label)");
     g_claims[g_claim_count++] = c;
@@ -191,6 +193,14 @@ VP_MS int pad_state(void* out) {
     if (!out || !tick_thread() || !input_withheld(__builtin_return_address(0))) return ::getPadState(out);
     memset(out, 0, kPadBytes);
     return 1;
+}
+void input_forget(const Gone& g) {
+    for (KeyFn& f : g_keys)
+        if (g.holds(reinterpret_cast<const void*>(f))) f = nullptr;
+    for (int i = g_claim_count; i-- > 0;)
+        if (g.holds(g_claims[i].base)) input_release(g_claims[i].id);
+    for (int i = g_owner_count; i-- > 0;)
+        if (g.holds(g_owners[i].base)) owner_pop(g_owners[i].id);
 }
 bool input_owned() { return g_owner_count > 0; }
 bool input_withheld(const void* address) {

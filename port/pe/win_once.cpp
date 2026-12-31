@@ -1,4 +1,5 @@
 #include "../../host/core/tick.h"
+#include "gone.h"
 #include "win.h"
 
 namespace vp {
@@ -49,7 +50,9 @@ VP_MS uint32_t worker(void*) {
     while (g_waiting) {
         const Work w = g_line[g_first];
         g_first = (g_first + 1) % kLine, g_waiting--;
+        slot_runs(reinterpret_cast<const void*>(w.fn));
         w.fn(nullptr, w.user);
+        slot_runs(nullptr);
         thread_breathe();
     }
     g_workers--;
@@ -78,6 +81,19 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* once_table() { return &kTable; }
+void once_forget(const Gone& g) {
+    int kept = 0;
+    for (int i = 0; i < g_waiting; i++) {
+        const Work w = g_line[(g_first + i) % kLine];
+        if (!g.holds(reinterpret_cast<const void*>(w.fn))) g_line[(g_first + kept++) % kLine] = w;
+    }
+    g_waiting = kept;
+}
+void once_lost(const Thread* t) {
+    if (t->start != &worker) return;
+    g_workers--;
+    const_cast<Thread*>(t)->closed = true;
+}
 
 }
 }

@@ -7,7 +7,7 @@ ifeq ($(GAME_DIR),)
 $(error no se con que version del juego trabajar)
 endif
 
-VIMOD := VImodloader-beta-0.36.elf
+VIMOD := VImodloader-beta-0.36.1.elf
 VIMOD_TMP := $(or $(TMPDIR),/tmp)/vimodloader
 VIMOD_HOST ?= $(VIMOD_TMP)/capas.bin
 VERSIONS := $(shell python3 ../tools/juego.py lista)
@@ -18,7 +18,7 @@ PAGE_FLAGS := -DSCREEN_PAGE='"screen/page.html"' -DSCREEN_FONT='"screen/fonts/Ga
 VIMOD_FLAGS := -Wall -Wextra -O2 -I$(GAME_DIR)/.. -ffile-prefix-map=$(abspath ..)/=
 vimodloader:
 	mkdir -p $(VIMOD_TMP)
-	for v in $(VERSIONS); do MOVER=1 TMPDIR=$(VIMOD_TMP) VP_GAME=$$v DLL_MOD=- PORT=dll sh ./build_blob.sh && cp $(VIMOD_TMP)/viceport-blob/host.bin $(VIMOD_TMP)/capa-$$v.bin || exit 1; done
+	for v in $(VERSIONS); do VP_GUARDADO= MOVER=1 TMPDIR=$(VIMOD_TMP) VP_GAME=$$v DLL_MOD=- PORT=dll sh ./build_blob.sh && cp $(VIMOD_TMP)/viceport-blob/host.bin $(VIMOD_TMP)/capa-$$v.bin || exit 1; done
 	cat $(foreach v,$(VERSIONS),$(VIMOD_TMP)/capa-$(v).bin) > $(VIMOD_HOST)
 	@echo "lleva: $(VERSIONS)"
 	$(MAKE) $(VIMOD_TMP)/$(VIMOD)

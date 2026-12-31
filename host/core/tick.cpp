@@ -123,12 +123,15 @@ void run_tick(void* ctx) {
     g_after_stall = __atomic_exchange_n(&g_idle_frames, 0u, __ATOMIC_RELAXED) > kStallFrames;
     g_frame++;
     g_stats.frames++;
+    const uint64_t began = __builtin_ia32_rdtsc();
+    g_stats.began = began;
     drain_queue();
     for (Script& s : g_scripts) resume_script(s);
     for (int round = 0; round < kRounds; round++)
         for (Script& s : g_scripts)
             if (s.again) resume_script(s);
     if (g_after) g_after();
+    g_stats.took = __builtin_ia32_rdtsc() - began;
 }
 
 void run_paused(void* ctx) {
@@ -321,6 +324,12 @@ bool vpHostWait() {
 }
 
 int script_slot() { return g_running ? static_cast<int>(g_running - g_scripts) : -1; }
+bool script_stop(int slot) {
+    if (slot < 0 || slot >= kMaxScripts || !alive(g_scripts[slot]) || &g_scripts[slot] == g_running) return false;
+    g_scripts[slot].state = ScriptState::Done;
+    g_scripts[slot].waiting = g_scripts[slot].again = g_scripts[slot].in_host = false;
+    return true;
+}
 bool script_in_host(int slot) { return slot >= 0 && slot < kMaxScripts && alive(g_scripts[slot]) && g_scripts[slot].in_host; }
 
 void tick_reset() {

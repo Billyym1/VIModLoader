@@ -1,3 +1,4 @@
+#include "gone.h"
 #include "host_api.h"
 #include "pc_camera.h"
 #include "pc_map.h"
@@ -49,9 +50,11 @@ void run_script() {
     if (g_next == g_count) return;
     Main const main = g_mains[g_next++ % kScripts];
     if (!thread_enter(thread_game())) return;
+    slot_runs(reinterpret_cast<const void*>(main));
     pc_tick_busy(reinterpret_cast<const void*>(main), 1);
     main();
     pc_tick_busy(reinterpret_cast<const void*>(main), -1);
+    slot_runs(nullptr);
 }
 void script_register(void*, Main main) {
     if (!main) return;
@@ -146,6 +149,14 @@ const Family* family_of(const char* name) {
 
 }
 
+void vicehook_forget(const Gone& g) {
+    uint32_t kept = g_next;
+    for (uint32_t i = g_next; i != g_count; i++)
+        if (Main const main = g_mains[i % kScripts]; !g.holds(reinterpret_cast<const void*>(main))) g_mains[kept++ % kScripts] = main;
+    g_count = kept;
+    for (Subscriber& s : g_subscribers)
+        if (s.fn && g.holds(reinterpret_cast<const void*>(s.fn))) event_unsubscribe(s.id);
+}
 int vicehook_can(const char* name) {
     const Family* const f = name ? family_of(name) : nullptr;
     return !f ? -1 : !f->can || f->can(name) ? 1 : 0;

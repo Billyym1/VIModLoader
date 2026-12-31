@@ -40,6 +40,11 @@ public:
     }
     void worked(uint64_t us) { used_ += static_cast<uint32_t>(us); }
 
+    static constexpr uint32_t kLoading = 40000, kHeavy = 8000;
+    static constexpr int kMostHeld = 12;
+    uint32_t load_us() const { return used_ < kLoading ? kLoading - used_ : 0; }
+    bool holds(bool painting, int held) const { return held < kMostHeld && (painting || load_us() < kLoading / 4); }
+
 private:
     static constexpr uint32_t kLeast = 2000, kStopped = 100000;
     uint32_t id_ = 0, used_ = 0;

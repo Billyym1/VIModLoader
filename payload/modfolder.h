@@ -262,18 +262,21 @@ static int holds(const uint8_t* at, size_t len, const char* text, size_t want) {
     return 0;
 }
 static int file_says(const char* path, const char* text) {
-    static uint8_t part[1 << 16];
+    enum { PART = 1 << 16 };
+    uint8_t* const part = malloc(PART);
+    if (!part) return 0;
     const size_t want = strlen(text);
     const int fd = open(path, O_RDONLY);
     size_t have = 0;
     int found = 0;
-    for (ssize_t r; fd >= 0 && !found && (r = read(fd, part + have, sizeof part - have)) > 0;) {
+    for (ssize_t r; fd >= 0 && !found && (r = read(fd, part + have, PART - have)) > 0;) {
         have += (size_t)r;
         found = holds(part, have, text, want);
         const size_t tail = have < want ? have : want - 1;
         memmove(part, part + have - tail, tail), have = tail;
     }
     if (fd >= 0) close(fd);
+    free(part);
     return found;
 }
 

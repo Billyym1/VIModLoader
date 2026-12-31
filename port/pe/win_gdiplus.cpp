@@ -178,6 +178,7 @@ int GdipCreatePen1(uint32_t color, float width, int, void** out) {
 int GdipDeletePen(void* p) { return drop<Pen>(p, Is::Pen); }
 
 Graphics* canvas(const Bits& to, bool straight) {
+    if (window_fills(to.w, to.h)) thread_paints();
     Graphics* const g = new Graphics;
     g->to = to;
     Bits fine;
@@ -255,6 +256,7 @@ int GdipSetClipPath(void* h, void* path, int mode) {
         static bool told;
         if (!told) told = true, logf("[pe] GDI+: recorte combinado de otra forma (%d): se trata como interseccion", mode);
     }
+    const Painting painting(ui::Cost::Shapes);
     on_both(g, [&](Graphics& to) { clip_to(&to, *s, mode != kReplace); });
     return kOk;
 }
@@ -266,6 +268,7 @@ void remember(Graphics* g, const web::Path& p, uint32_t color) {
     g->last = a;
 }
 void fill_shape(Graphics* g, const web::Path& shape, uint32_t color, bool odd) {
+    const Painting painting(ui::Cost::Shapes);
     on_both(g, [&](Graphics& to) {
         const web::Path there = placed(shape, to.device());
         remember(&to, there, color);
@@ -293,6 +296,7 @@ int GdipFillRectangle(void* h, void* brush, float x, float y, float w, float hei
 int GdipGraphicsClear(void* h, uint32_t color) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
     if (!g) return kBadParameter;
+    const Painting painting(ui::Cost::Shapes);
     on_both(g, [&](Graphics& to) {
         for (int y = 0; y < to.to.h; y++)
             for (int x = 0; x < to.to.w; x++) to.to.px[static_cast<int64_t>(y) * to.to.stride + x] = multiplied(color);
@@ -308,6 +312,7 @@ int GdipDrawPath(void* h, void* pen, void* path) {
     const Pen* const p = as<Pen>(pen, Is::Pen);
     const Shape* const s = as<Shape>(path, Is::Path);
     if (!g || !p || !s) return kBadParameter;
+    const Painting painting(ui::Cost::Shapes);
     on_both(g, [&](Graphics& to) {
         const web::Matrix m = to.device();
         const float r = half_width(*p, m, to.zoom);
@@ -321,6 +326,7 @@ int GdipDrawLine(void* h, void* pen, float x1, float y1, float x2, float y2) {
     Graphics* const g = as<Graphics>(h, Is::Graphics);
     const Pen* const p = as<Pen>(pen, Is::Pen);
     if (!g || !p) return kBadParameter;
+    const Painting painting(ui::Cost::Shapes);
     on_both(g, [&](Graphics& to) {
         const web::Matrix m = to.device();
         const web::Pt a = m.at(x1, y1), b = m.at(x2, y2);
@@ -350,6 +356,7 @@ int GdipCreateBitmapFromScan0(int w, int h, int stride, int format, uint8_t* pix
 int GdipLoadImageFromFile(const wchar_t* name, void** out) {
     char path[kPathMax];
     if (!name || !local_path(name, path, sizeof path)) return kNoFile;
+    const ui::CostIn opening(ui::Cost::Unpack);
     FILE* const f = fopen(path, "rb");
     if (!f) return kNoFile;
     Image* const i = new Image;
@@ -372,6 +379,7 @@ int GdipGetImageHeight(void* p, uint32_t* out) { const Image* const i = as<Image
 bool unpacked(Image* i) {
     if (i->bits.px) return true;
     if (i->file.empty()) return false;
+    const ui::CostIn opening(ui::Cost::Unpack);
     std::string file;
     file.swap(i->file);
     int w = 0, h = 0;
@@ -514,6 +522,7 @@ int GdipDrawImageRectRect(void* h, void* image, float x, float y, float w, float
     Image* const i = as<Image>(image, Is::Image);
     if (!g || !i) return kBadParameter;
     if (w == 0 || height == 0 || sw <= 0 || sh <= 0) return kOk;
+    const Painting painting(ui::Cost::Pictures);
     if (!unpacked(i)) return kNoMemory;
     const Box to{x, y, w, height}, from{sx, sy, sw, sh};
     Bits twice;

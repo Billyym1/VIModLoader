@@ -10,6 +10,7 @@ namespace ui {
 constexpr int kSurfaces = 16, kSurfaceNeeded = 4, kSurfaceSmall = 7, kSurfaceTextures = 11, kSurfaceSmallSlots = kSurfaceSmall * 16;
 constexpr int kSurfaceSlots = kSurfaceSmallSlots + (kSurfaceTextures - kSurfaceSmall) * 64;
 constexpr int surface_side(int texture) { return texture < kSurfaceSmall ? 512 : 1024; }
+constexpr int kSurfaceShelf = 288;
 constexpr int kTileSide = 128, kTileInner = kTileSide - 2;
 
 void surface_install(const SpriteTex tex[kSurfaceTextures]);
@@ -38,6 +39,8 @@ struct SurfaceStats {
     uint64_t shrunk;
     uint64_t halved;
     uint64_t no_memory;
+    uint64_t back;
+    uint64_t changes;
     int slots;
 };
 SurfaceStats surface_stats();

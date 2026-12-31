@@ -68,7 +68,13 @@ uint32_t QueryDosDeviceW(const wchar_t* name, wchar_t* out, uint32_t cap) {
     return cap >= sizeof kDevice && out ? put(kDevice, sizeof kDevice, out) : (set_error(kErrTooSmall), 0);
 }
 
+char* crt_getenv(const char* name) {
+    static char text[512];
+    const uint32_t n = name ? GetEnvironmentVariableA(name, text, sizeof text) : 0;
+    return n && n < sizeof text ? text : nullptr;
+}
 const Row kRows[] = {
+    VP_ROW_AS("getenv", crt_getenv),
     VP_ROW(SetEnvironmentVariableW), VP_ROW(SetEnvironmentVariableA), VP_ROW(GetEnvironmentVariableW), VP_ROW(GetEnvironmentVariableA),
     VP_ROW(GetLogicalDriveStringsW), VP_ROW(QueryDosDeviceW),
 };

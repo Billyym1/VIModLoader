@@ -15,6 +15,7 @@ constexpr uint32_t kZero = 8;
 
 struct Block { uint64_t size, spare; };
 void* HeapAlloc(void*, uint32_t flags, uint64_t n) {
+    thread_rest();
     if (n > ~0ull - sizeof(Block)) return nullptr;
     Block* const b = static_cast<Block*>(malloc(n + sizeof(Block)));
     if (!b) return nullptr;

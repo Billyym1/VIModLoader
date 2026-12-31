@@ -39,11 +39,25 @@ static inline int make_jmp(uint8_t out[JMP_LEN], uint64_t at, uint64_t to) {
     return 0;
 }
 
-static inline void make_jump_slot(uint8_t out[HOOK_STEP], uint64_t dest) {
+#define JUMP_SEEN 14
+static inline uint64_t jump_dest(const uint8_t c[JUMP_SEEN], uint64_t at, int* stored) {
+    int32_t rel;
+    uint64_t to = 0;
+    *stored = 0;
+    if (c[0] == 0xe9) return memcpy(&rel, c + 1, 4), at + JMP_LEN + (uint64_t)(int64_t)rel;
+    if (c[0] == 0xff && c[1] == 0x25) return memcpy(&rel, c + 2, 4), *stored = 1, at + 6 + (uint64_t)(int64_t)rel;
+    if ((c[0] == 0x48 && c[1] == 0xb8 && c[10] == 0xff && c[11] == 0xe0) ||
+        (c[0] == 0x49 && c[1] == 0xbb && c[10] == 0x41 && c[11] == 0xff && c[12] == 0xe3)) memcpy(&to, c + 2, 8);
+    return to;
+}
+static inline void put_long_jump(uint8_t* out, uint64_t dest) {
     static const uint8_t jump[6] = {0xff, 0x25, 0, 0, 0, 0};
+    memcpy(out, jump, sizeof jump), memcpy(out + sizeof jump, &dest, 8);
+}
+
+static inline void make_jump_slot(uint8_t out[HOOK_STEP], uint64_t dest) {
     memset(out, 0xcc, HOOK_STEP);
-    memcpy(out + HOOK_JUMP, jump, sizeof jump);
-    memcpy(out + HOOK_JUMP + sizeof jump, &dest, 8);
+    put_long_jump(out + HOOK_JUMP, dest);
 }
 
 static inline int make_tramp(uint8_t out[TRAMP_LEN], uint64_t tramp, uint64_t fn, const uint8_t prologue[PROLOGUE_LEN]) {
@@ -52,11 +66,8 @@ static inline int make_tramp(uint8_t out[TRAMP_LEN], uint64_t tramp, uint64_t fn
 }
 
 static inline int make_hook(uint8_t out[HOOK_STEP], uint64_t near_page, int n, uint64_t fn, const uint8_t prologue[PROLOGUE_LEN], uint64_t dest) {
-    const uint8_t jump[6] = {0xff, 0x25, 0, 0, 0, 0};
     uint8_t probe[JMP_LEN];
-    memset(out, 0xcc, HOOK_STEP);
-    memcpy(out + HOOK_JUMP, jump, sizeof jump);
-    memcpy(out + HOOK_JUMP + sizeof jump, &dest, 8);
+    make_jump_slot(out, dest);
     return make_tramp(out, tramp_va(near_page, n), fn, prologue) || make_jmp(probe, fn, jump_va(near_page, n)) ? -1 : 0;
 }
 

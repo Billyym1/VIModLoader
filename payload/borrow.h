@@ -1,6 +1,7 @@
 // VIModLoader. Copyright (C) 2026 flashierpeak. GPL-3.0: see LICENSE.
 // https://github.com/flashierpeak/VIModLoader
 #pragma once
+#include "entryhook.h"
 #include "gamemem.h"
 #include "hookcode.h"
 #include "gameversion.h"
@@ -61,7 +62,7 @@ static int borrow_code(struct BorrowCode* out, uint64_t at, uint64_t errand, uin
     return make_tramp(out->entry, at + offsetof(struct BorrowCode, entry), fn, prologue);
 }
 
-struct Borrow { int pid; enum BorrowBy by; uint64_t code, errand, slot, was; };
+struct Borrow { int pid; enum BorrowBy by; uint64_t code, errand, slot, was; struct Entry draw; };
 
 static int all_zero(const uint8_t* p, size_t n) {
     while (n) if (p[--n]) return 0;
@@ -70,6 +71,11 @@ static int all_zero(const uint8_t* p, size_t n) {
 
 #define SLACK_CODE_START 0x2200u
 #define SLACK_DATA_START 0x1500u
+#define SLACK_DATA_TAIL 0x2000u
+#define SLACK_DATA_HEAD 0x400u
+static uint64_t data_from_end(struct Range r, size_t size) {
+    return r.begin + SLACK_DATA_HEAD + size + 64 + SLACK_DATA_TAIL <= r.end ? SLACK_DATA_TAIL + size : SLACK_DATA_START;
+}
 
 static uint64_t slack_room(int pid, struct Range r, size_t size, uint64_t from_end) {
     uint8_t page[GAME_PAGE];
@@ -85,13 +91,14 @@ static uint64_t slack_room(int pid, struct Range r, size_t size, uint64_t from_e
 
 static int borrow_find(int pid, struct Borrow* b) {
     size_t n = 0;
+    const size_t need = sizeof(struct Errand) + (g_only_data ? 16 + sizeof(struct BorrowCode) : 0);
     struct Region* const m = mem_map(pid, &n);
-    *b = (struct Borrow){.pid = pid, .by = b->by, .slot = b->slot, .was = b->was};
+    *b = (struct Borrow){.pid = pid, .by = b->by, .slot = b->slot, .was = b->was, .draw = b->draw};
     if (!m) { printf("no puedo leer el mapa del juego\n"); return -1; }
     if (!g_only_data) b->code = slack_room(pid, g_game->code_slack, sizeof(struct BorrowCode), SLACK_CODE_START);
     for (size_t i = 0; i < GAME_DATA_SLACKS && g_game->data_slack[i].end && !b->errand; i++)
         if ((map_protection(m, n, g_game->data_slack[i].begin, g_game->data_slack[i].end) & ~4) == PROT_RW)
-            b->errand = slack_room(pid, g_game->data_slack[i], sizeof(struct Errand) + (g_only_data ? 16 + sizeof(struct BorrowCode) : 0), SLACK_DATA_START);
+            b->errand = slack_room(pid, g_game->data_slack[i], need, data_from_end(g_game->data_slack[i], need));
     free(m);
     if (g_only_data && b->errand) b->code = (b->errand + sizeof(struct Errand) + 15) & ~15ull;
     if (!b->code) printf("no queda relleno libre en el codigo del juego\n");
@@ -114,8 +121,10 @@ static void borrow_end(struct Borrow* b) {
     static const uint8_t kNothing[sizeof(struct BorrowCode)];
     uint64_t state = ERRAND_RUNNING;
     if (!b->code) return;
+    const int left = b->slot ? 0 : entry_restore(b->pid, g_game->draw_reset, &b->draw, b->code);
     if (b->slot) borrow_wake(b);
-    else if (mem_write(b->pid, g_game->draw_reset, g_game->draw_prologue, PROLOGUE_LEN)) printf("no pude quitar el gancho de dibujo\n");
+    else if (left < 0) printf("no pude quitar el gancho de dibujo\n");
+    else if (left) printf("otro programa se ha puesto encima del gancho de dibujo: la rutina se queda, y pasa la llamada\n");
     else {
         usleep(BORROW_LEAVE_MS * 1000);
         if (!mem_read(b->pid, b->errand, &state, sizeof state) && state != ERRAND_RUNNING) {
@@ -137,8 +146,10 @@ static int borrow_begin(int pid, enum BorrowBy by, struct Borrow* b) {
     struct BorrowCode code, back;
     *b = (struct Borrow){.by = by, .slot = by == BORROW_SLEEP ? g_game->slot_sleep : g_only_data ? g_game->slot_pad : 0};
     if (b->slot && (mem_read(pid, b->slot, &b->was, sizeof b->was) || b->was < g_game->image_end || b->was >> 47)) return -1;
+    if (!b->slot && entry_read(pid, g_game->draw_reset, g_game->draw_prologue, &b->draw)) return -1;
     if (borrow_find(pid, b)) return -1;
-    const int wrong = (b->slot ? borrow_code(&code, b->code, b->errand, b->was, 0) : borrow_code(&code, b->code, b->errand, g_game->draw_reset, g_game->draw_prologue)) ? 1 : mem_write(pid, b->code, &code, sizeof code) ? 2 :
+    const uint64_t whole = b->slot ? b->was : b->draw.next;
+    const int wrong = borrow_code(&code, b->code, b->errand, whole ? whole : g_game->draw_reset, whole ? 0 : g_game->draw_prologue) ? 1 : mem_write(pid, b->code, &code, sizeof code) ? 2 :
                       mem_read(pid, b->code, &back, sizeof back) || memcmp(&back, &code, sizeof code) ? 3 : 0;
     if (wrong) {
         printf("no pude escribir en el relleno del juego (paso %d)\n", wrong);

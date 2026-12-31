@@ -166,8 +166,10 @@ VfsFile* with_room(const char* path, size_t size) {
         f = vfs_stat(path, &there) ? nullptr : find_or_add(name);
     }
     if (!f) return nullptr;
-    if (f->removed) f->size = 0, f->removed = 0;
-    if (grow(f, size, (size > f->size ? size : f->size) * 3 / 2 + 64)) return f;
+    const uint32_t before = f->size;
+    if (f->removed) f->size = 0;
+    if (grow(f, size, (size > f->size ? size : f->size) * 3 / 2 + 64)) return f->removed = 0, f;
+    f->size = before;
     if (never_written(f)) drop(f);
     return nullptr;
 }
@@ -209,8 +211,21 @@ const VfsFile* vfs_bring(const char* path) {
     return f;
 }
 
+bool vfs_fresh(const char* path, char* data, size_t size, uint64_t time) {
+    char name[kVfsName];
+    VfsFile* const f = size >> 32 == 0 && normalize(path, name) ? find_or_add(name) : nullptr;
+    if (!f) return false;
+    char* const old = f->capacity ? f->data : nullptr;
+    begin(f);
+    f->data = data, f->size = f->capacity = static_cast<uint32_t>(size), f->time = time, f->removed = 0, f->held = kHoldNone;
+    __atomic_store_n(&f->version, 0u, __ATOMIC_RELEASE);
+    ready(f);
+    free(old);
+    return true;
+}
+
 bool vfs_write_at(const char* path, size_t at, const void* data, size_t size) {
-    VfsFile* const f = with_room(path, at + size);
+    VfsFile* const f = size <= ~size_t{0} - at ? with_room(path, at + size) : nullptr;
     if (!f) return false;
     if (at > f->size) memset(f->data + f->size, 0, at - f->size);
     memcpy(f->data + at, data, size);

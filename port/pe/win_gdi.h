@@ -14,7 +14,9 @@ bool window_shift();
 int window_mouse_button(int vk);
 void input_hide_from_game();
 bool input_waiting();
-bool input_answered(uint32_t* ms);
+void input_answered();
+bool window_fills(int w, int h);
+const void* window_front();
 bool window_has_focus();
 bool window_in_charge();
 

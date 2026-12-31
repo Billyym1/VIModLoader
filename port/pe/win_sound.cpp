@@ -1,5 +1,6 @@
 #include "win_sound.h"
 
+#include "gone.h"
 #include "host_api.h"
 
 namespace vp {
@@ -217,6 +218,10 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* sound_table() { return &kTable; }
+void sound_forget(const Gone& g) {
+    for (WaveOut& o : g_outs)
+        if (o.voice && o.how == kFunction && g.holds(o.callback)) sound_close(o.voice), o = {};
+}
 
 }
 }

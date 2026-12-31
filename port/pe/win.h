@@ -55,6 +55,7 @@ struct Module {
 };
 constexpr int kModules = 32;
 bool module_add(const Module& m);
+void module_change(const Module* was, const Module& now);
 const Module* module_find(const char* name);
 const Module* module_at(const void* address);
 int module_plugins();
@@ -79,6 +80,7 @@ const Table* module_table();
 const Table* stdio_table();
 const Table* locale_table();
 const Table* ini_table();
+const Table* resource_table();
 const Table* map_table();
 const Table* hash_table();
 const Table* absent_table();

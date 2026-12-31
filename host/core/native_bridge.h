@@ -45,6 +45,8 @@ struct BridgeTurn {
 };
 BridgeTurn bridge_turn();
 
+uint64_t bridge_busy();
+
 const char* bridge_error_name(BridgeError e);
 
 void bridge_set_resolver(Resolver r);

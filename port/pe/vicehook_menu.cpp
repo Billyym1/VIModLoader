@@ -1,3 +1,4 @@
+#include "gone.h"
 #include "vicehook.h"
 
 namespace vp {
@@ -20,6 +21,7 @@ constexpr size_t kTitle = 128, kLabel = 256, kOptions = 4096;
 struct Page {
     int id, count, room;
     char* title;
+    const void* base;
     ItemCells* items;
 };
 Page* g_pages[kPages];
@@ -47,11 +49,12 @@ void put_value(ItemCells& it, int v) {
     if (it.value != v) it.value = v, g_version++;
 }
 
-int page_add(void*, const char* title) {
+int page_add(void* module, const char* title) {
     if (!good_text(title, kTitle) || g_count == kPages) return 0;
     Page* const p = static_cast<Page*>(malloc(sizeof(Page)));
     if (!p) return 0;
-    *p = {g_next++, 0, 0, keep_text(title), nullptr};
+    const Module* const m = module_at(module);
+    *p = {g_next++, 0, 0, keep_text(title), m ? m->base : nullptr, nullptr};
     g_pages[g_count++] = p;
     g_version++;
     return p->id;
@@ -121,6 +124,22 @@ const Row kRows[] = {
     VP_ROW_AS("menuRegistryVersion", registry_version), VP_ROW_AS("menuPageList", page_list), VP_ROW_AS("menuPageInfo", page_info),
     VP_ROW_AS("menuItemInfo", item_info), VP_ROW_AS("menuItemUse", item_use), VP_ROW_AS("menuTakeOpen", take_open),
 };
+}
+
+void menu_forget(const Gone& g) {
+    const auto its = [&g](const Page& p) {
+        bool yes = g.holds(p.base);
+        for (int i = 0; i < p.count; i++) yes |= g.holds(reinterpret_cast<const void*>(p.items[i].callback));
+        return yes;
+    };
+    int kept = 0;
+    for (int k = 0; k < g_count; k++) {
+        Page* const p = g_pages[k];
+        if (!its(*p)) { g_pages[kept++] = p; continue; }
+        for (int i = 0; i < p->count; i++) free(const_cast<char*>(p->items[i].label)), free(const_cast<char*>(p->items[i].options));
+        free(p->items), free(p->title), free(p);
+    }
+    if (kept != g_count) g_count = kept, g_version++;
 }
 
 const Family kMenuFamily = {table_of(kRows), nullptr, nullptr};

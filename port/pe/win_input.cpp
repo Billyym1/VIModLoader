@@ -1,4 +1,5 @@
 #include "host_api.h"
+#include "page_tell.h"
 #include "vicehook.h"
 #include "win.h"
 #include "win_gdi.h"
@@ -25,6 +26,10 @@ uint32_t SendInput(uint32_t, void*, int) { return set_error(kErrAccess), 0; }
 constexpr uint32_t kNotConnected = 1167;
 struct Pad { uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; };
 struct PadState { uint32_t packet; Pad pad; };
+int triggers(const Pad& p) {
+    constexpr uint8_t kPressed = 30;
+    return (p.lt > kPressed) | (p.rt > kPressed) << 1;
+}
 uint32_t g_changed_at;
 bool g_unanswered;
 uint32_t XInputGetState(uint32_t player, PadState* out) {
@@ -33,7 +38,8 @@ uint32_t XInputGetState(uint32_t player, PadState* out) {
     Pad now{};
     getPadState(&now);
     if (memcmp(&now, &last.pad, sizeof now)) {
-        if (now.buttons & ~last.pad.buttons) g_changed_at = clock_ms(), g_unanswered = true;
+        if (now.buttons & ~last.pad.buttons) input_note();
+        else if (triggers(now) & ~triggers(last.pad)) page_pressed(window_front());
         last.pad = now, last.packet++;
     }
     *out = last;
@@ -65,16 +71,12 @@ const Table kTable = table_of(kRows);
 
 const Table* input_table() { return &kTable; }
 void input_hide_from_game() { host_hide_pad(~0u); }
-void input_note() { g_changed_at = clock_ms(), g_unanswered = true; }
+void input_note() { g_changed_at = clock_ms(), g_unanswered = true, page_pressed(window_front()); }
 bool input_waiting() {
     constexpr uint32_t kMost = 1000;
     return g_unanswered && clock_ms() - g_changed_at < kMost;
 }
-bool input_answered(uint32_t* ms) {
-    const bool first = g_unanswered;
-    *ms = clock_ms() - g_changed_at, g_unanswered = false;
-    return first;
-}
+void input_answered() { g_unanswered = false; }
 
 }
 }

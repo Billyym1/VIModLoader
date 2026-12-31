@@ -11,7 +11,7 @@
 #include "sheets.h"
 
 extern "C" __attribute__((visibility("hidden"))) VpHead g_head;
-namespace vp { void dll_pages(); void loose_files(); void loose_early(); void loose_watch(); void loose_asked(); void sheet_search(); uint32_t loose_before(uint32_t); }
+namespace vp { void dll_pages(); void loose_files(); void loose_early(); void loose_watch(); void loose_asked(); void sheet_search(); void mod_page(); uint32_t loose_before(uint32_t); }
 
 #define VP_PORT_EARLY start_loose
 static void start_loose() {
@@ -36,4 +36,5 @@ static void vp_port_scripts() {
     vp::sheets_install(VP_LOOSE_SHEETS);
     vp::script_start(&vp::sheet_search);
     vp::script_start(&vp::dll_pages);
+    vp::script_start(&vp::mod_page, true);
 }

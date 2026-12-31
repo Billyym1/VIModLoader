@@ -281,6 +281,7 @@ int GdipDrawString(void* h, const wchar_t* s, int n, void* font, const RectF* bo
     const Format* const given = as<Format>(format, Is::Format);
     if (!g || !f || !b || !s || !box) return kBadParameter;
     const Format& how = given ? *given : kPlain;
+    const Painting painting(ui::Cost::Letters);
     const Text mine = text_from(s, n);
     fetch_letters(mine, *f);
     const bool key = on_a_key(*g, mine, *f, *box, b->color);
@@ -309,6 +310,7 @@ int GdipMeasureString(void* h, const wchar_t* s, int n, void* font, const RectF*
     const Format* const given = as<Format>(format, Is::Format);
     if (!as<Graphics>(h, Is::Graphics) || !f || !s || !box || !out) return kBadParameter;
     const Format& how = given ? *given : kPlain;
+    const ui::CostIn measuring(ui::Cost::Letters);
     fetch_letters(text_from(s, n), *f);
     const Shown shown(text_from(s, n));
     const Text& t = shown.t;

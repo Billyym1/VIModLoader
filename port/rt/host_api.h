@@ -40,6 +40,8 @@ bool host_start_script(void (*main)(), bool runs_paused = false);
 void host_allow_pause();
 void host_runs_paused();
 bool host_in_pause();
+void host_own_page(bool open);
+uint32_t host_own_pad();
 bool host_borrow_turn(uint32_t (*real_ms)(), uint32_t ms, void (*work)(void*), void* user);
 void host_set_early(void (*each_frame)());
 void host_early();

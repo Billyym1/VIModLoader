@@ -3,6 +3,7 @@
 #pragma once
 #include <stddef.h>
 #include "borrow.h"
+#include "entryhook.h"
 #include "gamemem.h"
 #include "gameversion.h"
 #include "head.h"
@@ -22,25 +23,6 @@ static int slot_holds(int pid, uint64_t slot, uint64_t want) {
 }
 static int slot_put(int pid, uint64_t slot, uint64_t to) { return mem_write(pid, slot, &to, sizeof to) || !slot_holds(pid, slot, to) ? -1 : 0; }
 
-#define LAYER_CODE_MAX (4ull << 20)
-static int layer_behind(int pid, uint64_t at, uint64_t begin) {
-    const uint64_t from = at - begin > LAYER_CODE_MAX ? at - LAYER_CODE_MAX : begin;
-    uint32_t mark = 0;
-    for (uint64_t page = at & ~(GAME_PAGE - 1);; page -= GAME_PAGE) {
-        if (mem_read(pid, page, &mark, sizeof mark) || mark == VP_HEAD_MAGIC) return 1;
-        if (page < from + GAME_PAGE) return 0;
-    }
-}
-static int other_tool(int pid, uint64_t at) {
-    if (!at || at >> 47 || (at >= GAME_HOME + g_shift && at < loaded_end(g_game))) return 0;
-    size_t n = 0;
-    struct Region* const m = mem_map(pid, &n);
-    uint64_t begin = 0;
-    for (size_t i = 0; m && i < n && !begin; i++)
-        if (at >= m[i].begin && at < m[i].end && m[i].protection & PROT_X) begin = m[i].begin;
-    free(m);
-    return begin && !layer_behind(pid, at, begin);
-}
 static uint64_t turn_next(int pid) {
     uint64_t now = 0;
     if (mem_read(pid, g_game->turn_slot, &now, sizeof now)) return 0;

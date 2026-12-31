@@ -63,6 +63,7 @@ static int box_sees(int pid, const char* folder) {
     snprintf(path, sizeof path, "%s%s", root, folder);
     return box_folder(path);
 }
+static int box_sees_models(int pid, const char* converted, const char* mods) { return box_sees(pid, box_folder(converted) ? converted : mods); }
 static int box_game(int pid, char* path, size_t room) {
     static const char* const kMounts[] = {"app0-patch0-union", "app0-patch0", "app0"};
     char title[BOX_TITLE + 1];
