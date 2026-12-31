@@ -219,6 +219,7 @@ bool tick_paused_lately() {
     const uint32_t idle = __atomic_load_n(&g_idle_frames, __ATOMIC_RELAXED), at = __atomic_load_n(&g_paused_ran, __ATOMIC_RELAXED);
     return g_each_paused && at > kStallFrames && idle >= at && idle - at <= kStallFrames;
 }
+bool tick_stopped() { return __atomic_load_n(&g_idle_frames, __ATOMIC_RELAXED) > kStallFrames; }
 bool tick_borrow(uint32_t (*real_ms)(), uint32_t ms, WorkFn work, void* user) {
     const uint32_t from = real_ms();
     while (taken()) {

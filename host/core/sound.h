@@ -36,6 +36,7 @@ void sound_flush(int voice);
 void sound_exit_loop(int voice);
 
 bool sound_mix(int16_t* out, int frames);
+void sound_hold(bool on);
 
 bool sound_wav(const uint8_t* file, size_t size, SoundFormat* format, const uint8_t** data, uint32_t* frames);
 
