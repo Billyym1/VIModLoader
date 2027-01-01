@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
-<a href="release/VImodloader-beta-0.36.2.elf">Descargar la beta 0.36.2</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
+<a href="https://github.com/flashierpeak/VIModLoader/releases/download/beta-0.36.2/VImodloader-beta-0.36.2.elf">Descargar la beta 0.36.2</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
@@ -104,7 +104,7 @@ Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
 
 1. **Cierra el juego**, y reinicia la consola si hay otra versión del cargador en marcha.
 2. **Copia los mods** a `/data/GTAVI-MODS`, o a una carpeta `GTAVI-MODS` en la raíz de un USB. Copia el mod en sí, no el zip ni la descarga entera: mira [qué archivos copiar](#qué-archivos-copiar).
-3. **Envía [`VImodloader-beta-0.36.2.elf`](release/VImodloader-beta-0.36.2.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
+3. **Envía [`VImodloader-beta-0.36.2.elf`](https://github.com/flashierpeak/VIModLoader/releases/download/beta-0.36.2/VImodloader-beta-0.36.2.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
    ```sh
    nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.36.2.elf
    ```
