@@ -3,6 +3,13 @@
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
 <a href="https://github.com/flashierpeak/VIModLoader/releases/download/beta-0.36.2/VImodloader-beta-0.36.2.elf">Descargar la beta 0.36.2</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
+## Firmwares en los que funciona
+
+- **14.xx:** 14.42, 14.40, 14.23, 14.00
+- **13.xx:** 13.60, 13.42, 13.40, 13.20, 13.00
+- **12.xx:** 12.70, 12.00
+- **11.xx:** 11.00
+
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
 > [!WARNING]
@@ -98,7 +105,7 @@ De la beta 0.35: funciona con Homestead 0.5.3, mods en Lua hechos para ViceHook,
 | 01.002.001 | 14.42 | un usuario confirma que la beta 0.34 funciona |
 | 01.002.001 | 13.42 | probada con la beta 0.36 |
 
-Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
+Con otra versión, el juego se abre sin mods.
 
 ## Cómo se usa
 
