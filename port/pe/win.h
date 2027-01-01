@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #pragma once
 #include <windows.h>
 
@@ -17,15 +18,17 @@ constexpr uint64_t kBadHandle = ~0ull;
 inline void set_error(uint32_t e) { thread_now()->last_error = e; }
 inline int answer(bool ok, uint32_t error) { return set_error(ok ? kErrNone : error), ok; }
 
-enum class Kind : uint32_t { Event = 0x5650'0001, Mutex, Timer, Thread, File, Find, Snapshot, Mapping, Gamepad };
+enum class Kind : uint32_t { Event = 0x5650'0001, Mutex, Timer, Thread, File, Find, Snapshot, Mapping, Gamepad, Port, Semaphore, Console };
 struct Object {
     Kind kind;
     uint32_t refs;
     void (*close)(Object*);
+    wchar_t* name;
 };
 bool handle_add(Object* o);
 Object* handle_get(void* h);
 void* handle_of(const Object* o);
+Thread* handle_thread(void* h);
 bool handle_drop(void* h);
 template <class T> T* handle_as(void* h, Kind kind) {
     Object* const o = handle_get(h);
@@ -53,7 +56,8 @@ struct Module {
     const uint8_t* file = nullptr;
     size_t file_size = 0;
 };
-constexpr int kModules = 32;
+constexpr int kDllsMost = 32;
+constexpr int kModules = 24 + kDllsMost;
 bool module_add(const Module& m);
 void module_change(const Module* was, const Module& now);
 const Module* module_find(const char* name);
@@ -90,6 +94,35 @@ const Table* once_table();
 const Table* uikit_table();
 const Table* crt_table();
 const Table* misc_table();
+const Table* pool_table();
+const Table* message_table();
+const Table* console_table();
+const Table* fiber_table();
+const Table* missing_table();
+const Table* small_table();
+const Table* format_table();
+const Table* async_table();
+const Table* facts_table();
+const Table* crt_text_table();
+const Table* crt_math_table();
+const Table* crt_complex_table();
+const Table* crt_bytes_table();
+const Table* conio_table();
+const Table* stream_table();
+const Table* vcruntime_table();
+const Table* msvcrt_table();
+const Table* more_table();
+const Table* refused_table();
+const Table* ansi_table();
+const Table* sdl_table();
+void console_say(int which, const char* text, size_t n);
+void console_flush(int which);
+void* console_open(int which);
+bool console_wait(uint32_t ms);
+void crt_thread_ends(const Thread* t);
+const char* name_of_number(const char* dll, uint32_t number);
+void refused(const char* what, const void* caller);
+bool ansi_same(const char* name, char wide[64]);
 const Table* text_table();
 const Table* except_table();
 const Table* vicehook_table();

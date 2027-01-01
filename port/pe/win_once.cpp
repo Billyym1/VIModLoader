@@ -42,58 +42,19 @@ int InitOnceExecuteOnce(uint64_t* once, MsFn<int, uint64_t*, void*, void**> fn, 
     return ok;
 }
 
-struct Work { MsFn<void, void*, void*> fn; void* user; };
-constexpr int kLine = 64, kWorkers = 3;
-Work g_line[kLine];
-int g_first, g_waiting, g_workers;
-VP_MS uint32_t worker(void*) {
-    while (g_waiting) {
-        const Work w = g_line[g_first];
-        g_first = (g_first + 1) % kLine, g_waiting--;
-        slot_runs(reinterpret_cast<const void*>(w.fn));
-        w.fn(nullptr, w.user);
-        slot_runs(nullptr);
-        thread_breathe();
-    }
-    g_workers--;
-    thread_now()->closed = true;
-    return 0;
-}
-int TrySubmitThreadpoolCallback(MsFn<void, void*, void*> fn, void* user, void*) {
-    if (!fn) return answer(false, kErrBadParameter);
-    if (g_waiting == kLine) return answer(false, kErrNoMemory);
-    g_line[(g_first + g_waiting++) % kLine] = {fn, user};
-    if (g_workers < kWorkers && thread_create(&worker, nullptr)) g_workers++;
-    if (g_workers) return 1;
-    return g_waiting--, answer(false, kErrNoMemory);
-}
-
 void GetCurrentThreadStackLimits(uint64_t* low, uint64_t* high) {
-    if (thread_stack(low, high) || script_stack(low, high)) return;
+    if (fiber_stack(low, high) || thread_stack(low, high) || script_stack(low, high)) return;
     constexpr uint64_t kPage = 0x1000, kBelow = 0x8000, kAbove = 0x1000;
     const uint64_t here = reinterpret_cast<uint64_t>(__builtin_frame_address(0)) & ~(kPage - 1);
     *low = here - kBelow, *high = here + kAbove;
 }
 
-const Row kRows[] = {VP_ROW(InitOnceBeginInitialize), VP_ROW(InitOnceComplete), VP_ROW(InitOnceExecuteOnce), VP_ROW(TrySubmitThreadpoolCallback), VP_ROW(GetCurrentThreadStackLimits)};
+const Row kRows[] = {VP_ROW(InitOnceBeginInitialize), VP_ROW(InitOnceComplete), VP_ROW(InitOnceExecuteOnce), VP_ROW(GetCurrentThreadStackLimits)};
 const Table kTable = table_of(kRows);
 
 }
 
 const Table* once_table() { return &kTable; }
-void once_forget(const Gone& g) {
-    int kept = 0;
-    for (int i = 0; i < g_waiting; i++) {
-        const Work w = g_line[(g_first + i) % kLine];
-        if (!g.holds(reinterpret_cast<const void*>(w.fn))) g_line[(g_first + kept++) % kLine] = w;
-    }
-    g_waiting = kept;
-}
-void once_lost(const Thread* t) {
-    if (t->start != &worker) return;
-    g_workers--;
-    const_cast<Thread*>(t)->closed = true;
-}
 
 }
 }

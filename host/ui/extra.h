@@ -18,6 +18,8 @@ void extra_frame();
 void extra_begin();
 void extra_take();
 void extra_end();
+void extra_listed(bool begin);
+void extra_on_top();
 int extra_count();
 
 void extra_reset();

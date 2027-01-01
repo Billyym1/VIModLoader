@@ -1,6 +1,7 @@
 #include "win_sound.h"
 
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 
 namespace vp {
@@ -62,7 +63,7 @@ WaveOut* out_of(void* h) {
 }
 void tell(const WaveOut& o, uint32_t what, void* header) {
     void* const h = const_cast<WaveOut*>(&o);
-    if (o.how == kFunction) reinterpret_cast<MsFn<void, void*, uint32_t, uint64_t, uint64_t, uint64_t>>(o.callback)(h, what, o.instance, reinterpret_cast<uint64_t>(header), 0);
+    if (const Inside in(o.how == kFunction ? guard_at(o.callback) : 0, VP_DOES_SOUND); o.how == kFunction) reinterpret_cast<MsFn<void, void*, uint32_t, uint64_t, uint64_t, uint64_t>>(o.callback)(h, what, o.instance, reinterpret_cast<uint64_t>(header), 0);
     void* const to = reinterpret_cast<void*>(o.callback);
     if (o.how == kEvent) reinterpret_cast<MsFn<int, void*>>(find_windows("SetEvent"))(to);
     if (o.how == kWindow) reinterpret_cast<MsFn<int, void*, uint32_t, uint64_t, int64_t>>(find_windows("PostMessageW"))(to, what, reinterpret_cast<uint64_t>(h), reinterpret_cast<int64_t>(header));

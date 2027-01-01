@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 #include "thread.h"
 
@@ -88,7 +89,7 @@ void native_watch_frame() {
         }
         for (int p = 0; p < now.pointers; p++) now.args[now.at[p].arg] = reinterpret_cast<uint64_t>(now.at[p].bytes);
         for (int w = 0; w < g_count; w++)
-            if (g_watching[w].id == now.id && thread_enter(thread_game())) g_watching[w].fn(now.id, now.args, now.argc, now.ret);
+            if (const Inside in(guard_at(reinterpret_cast<uint64_t>(g_watching[w].fn)), VP_DOES_EVENT); g_watching[w].id == now.id && thread_enter(thread_game())) g_watching[w].fn(now.id, now.args, now.argc, now.ret);
     }
     if (!g_told && __atomic_load_n(&g_lost, __ATOMIC_RELAXED)) g_told = true, host_log("[pe] nativeWatch: el juego llama demasiado a ese native, y se pierden avisos");
 }

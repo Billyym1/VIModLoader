@@ -16,6 +16,7 @@ void heaps_use(const uint64_t (&at)[kHeaps]);
 bool heap_room(int which, HeapRoom* out);
 bool heap_elsewhere(size_t n);
 void* heap_take(size_t n);
+bool heap_fits(uint64_t n, uint64_t first, uint64_t spare);
 bool heap_give(void* p);
 
 }

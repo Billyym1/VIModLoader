@@ -17,7 +17,7 @@ struct Family {
 };
 inline bool cannot(const char*) { return false; }
 extern const Family kInputFamily, kAboutFamily, kMenuFamily, kDrawFamily, kWorldFamily, kItemsFamily, kPedFamily, kCarFamily,
-    kMapFamily, kHudFamily, kFieldFamily, kSoundFamily, kConfigFamily, kRayFamily, kStateFamily, kPoseFamily, kAbsentFamily;
+    kMapFamily, kHudFamily, kFieldFamily, kSoundFamily, kConfigFamily, kRayFamily, kStateFamily, kPoseFamily, kRadioFamily, kRowsFamily, kPictureFamily, kCatalogFamily, kPhoneFamily, kCaptureFamily, kHookFamily, kAbsentFamily;
 int vicehook_can(const char* name);
 void vicehook_frame();
 bool tick_thread();

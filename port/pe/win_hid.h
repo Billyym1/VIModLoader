@@ -18,7 +18,7 @@ int SetupDiGetDeviceInterfaceDetailW(void* set, const void* face, void* out, uin
 int SetupDiDestroyDeviceInfoList(void* set);
 
 bool hid_is_path(const wchar_t* path);
-void* hid_open();
+void* hid_open(const void* from);
 bool hid_read(void* h, void* out, uint32_t n, uint64_t* got);
 
 }

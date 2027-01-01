@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "keymap.h"
+
 namespace vp {
 
 constexpr int kPcKeyCount = 15;
@@ -11,7 +13,8 @@ struct PcKey {
     const char* name;
     const char* shown;
 };
-const PcKey& pckey(int i);
+PcKey pckey(int i);
+const PcKey& pckey_usual(int i);
 int pckey_index(uint32_t vk);
 
 struct PcKeysFrame {
@@ -19,6 +22,8 @@ struct PcKeysFrame {
     uint32_t take;
     bool panel;
     uint16_t down, up;
+    uint16_t slots_down, slots_up;
+    KeyMap map;
 };
 PcKeysFrame pckeys_frame(uint32_t now, uint32_t ms);
 bool pckeys_chord();

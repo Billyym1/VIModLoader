@@ -1,14 +1,15 @@
 #pragma once
+#include "../choices.h"
 #include "catalog.h"
 
 namespace manage {
 
-enum class Verb { Look, On, Off, Install, Delete, Reset, Stop };
-struct Order { Verb verb = Verb::Look; uint32_t id = 0; bool replace = false; };
+enum class Verb { Look, On, Off, Install, Delete, Reset, Stop, Keys, AllKeys, Logo, Notices };
+struct Order { Verb verb = Verb::Look; uint32_t id = 0; bool replace = false; std::string mod = {}, before = {}, after = {}; };
 const char* verb_name(Verb v);
 bool read_order(const char* text, size_t size, Order* out);
 
-struct Row { Unit unit; std::string have; };
+struct Row { Unit unit; std::string have, keys_id = {}, keys = {}, asked = {}; };
 struct Operation {
     unsigned number;
     std::string verb, name;
@@ -18,6 +19,8 @@ struct Operation {
 };
 struct Board {
     std::vector<Row> mods, usb;
+    std::string keys;
+    Choices choices = {1, 1};
     int drives = 0;
     uint64_t free = 0;
     bool ready = false;

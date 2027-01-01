@@ -40,6 +40,7 @@ void ui_repaint();
 void ui_set_late(bool on);
 void ui_new_frame();
 void ui_after_scripts();
+void ui_script_sprite();
 void ui_paint_begin();
 void ui_paint_elem(const Elem& e, ScreenSize size);
 
@@ -48,6 +49,7 @@ void ui_refresh_screen_size();
 bool ui_start(const Backend* backend = nullptr);
 void ui_stop();
 bool ui_running();
+void ui_hide(bool on);
 void ui_frame();
 
 void ui_reset();

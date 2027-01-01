@@ -52,10 +52,64 @@ vp_pe_capture:
     .endm
     raise vp_pe_throw, vp_pe_on_throw
     raise vp_pe_raise, vp_pe_on_raise
+    raise vp_pe_unwind, vp_pe_on_unwind
+    raise vp_pe_long_jump, vp_pe_on_long_jump
+
+    .globl vp_pe_current
+    .hidden vp_pe_current
+vp_pe_current:
+    sub rsp, ROOM
+    mov r11, rsp
+    capture ROOM
+    mov rcx, rsp
+    sub rsp, 32
+    call vp_pe_on_current
+    add rsp, ROOM + 32
+    ret
+
+    .globl vp_pe_local_unwind
+    .hidden vp_pe_local_unwind
+vp_pe_local_unwind:
+    xor r8d, r8d
+    xor r9d, r9d
+    jmp vp_pe_unwind
+
+    .globl vp_pe_set_jump, vp_pe_set_jump_ex
+    .hidden vp_pe_set_jump, vp_pe_set_jump_ex
+vp_pe_set_jump:
+    xor edx, edx
+vp_pe_set_jump_ex:
+    mov [rcx], rdx
+    mov [rcx + 0x08], rbx
+    lea rax, [rsp + 8]
+    mov [rcx + 0x10], rax
+    mov [rcx + 0x18], rbp
+    mov [rcx + 0x20], rsi
+    mov [rcx + 0x28], rdi
+    mov [rcx + 0x30], r12
+    mov [rcx + 0x38], r13
+    mov [rcx + 0x40], r14
+    mov [rcx + 0x48], r15
+    mov rax, [rsp]
+    mov [rcx + 0x50], rax
+    stmxcsr [rcx + 0x58]
+    fnstcw [rcx + 0x5c]
+    .irp i, 6,7,8,9,10,11,12,13,14,15
+    movups [rcx + 16 * \i], xmm\i
+    .endr
+    xor eax, eax
+    ret
 
     .globl vp_pe_resume
     .hidden vp_pe_resume
 vp_pe_resume:
+    test dword ptr [rdi + 0x30], 8
+    jz 1f
+    cmp dword ptr [rdi + 0x34], 0
+    je 1f
+    and dword ptr [rdi + 0x34], 0xffff
+    ldmxcsr [rdi + 0x34]
+1:
     .irp i, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
     movups xmm\i, [rdi + 0x1a0 + 16 * \i]
     .endr
@@ -84,15 +138,17 @@ vp_pe_resume:
     pop rcx
     ret
 
-    .globl vp_pe_call_catch, vp_pe_catch_back
-    .hidden vp_pe_call_catch, vp_pe_catch_back
-vp_pe_call_catch:
-    push rcx
+    .globl vp_pe_call, vp_pe_call_back
+    .hidden vp_pe_call, vp_pe_call_back
+vp_pe_call:
+    push r9
     sub rsp, 32
     mov rax, rdi
+    mov r9, r8
+    mov r8, rcx
     mov rcx, rsi
     call rax
-vp_pe_catch_back:
+vp_pe_call_back:
     add rsp, 40
     ret
 
@@ -135,6 +191,18 @@ vp_pe_memset:
     mov rax, r11
     ret
 vp_pe_copy_end:
+
+    .globl vp_pe_try_copy, vp_pe_try_end, vp_pe_try_failed
+    .hidden vp_pe_try_copy, vp_pe_try_end, vp_pe_try_failed
+vp_pe_try_copy:
+    mov rcx, rdx
+    rep movsb
+vp_pe_try_end:
+    mov eax, 1
+    ret
+vp_pe_try_failed:
+    xor eax, eax
+    ret
 
     .globl vp_pe_probe, vp_pe_probe_fault, vp_pe_probe_back
     .hidden vp_pe_probe, vp_pe_probe_fault, vp_pe_probe_back

@@ -3,7 +3,7 @@
 
 namespace manage {
 
-enum class Kind { Code, Models, Archive, Other };
+enum class Kind { Code, Models, Archive, Other, Language };
 struct Unit {
     std::string folder;
     std::string inner;

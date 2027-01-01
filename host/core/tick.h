@@ -60,6 +60,7 @@ void tick_allow_pause(bool (*each)());
 void script_runs_paused();
 bool tick_in_pause();
 bool tick_paused_lately();
+bool tick_sounds_held();
 bool tick_borrow(uint32_t (*real_ms)(), uint32_t ms, WorkFn work, void* user);
 
 bool script_alive();

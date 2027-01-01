@@ -141,6 +141,9 @@ void judge(Unit* u, const std::vector<Running>& running, const std::vector<conve
     if (u->key == kLooseKey) u->kind = Kind::Models, u->name.clear();
     look_at_models(u, models);
     u->version = version_of(*u, leaves);
+    if (u->kind == Kind::Other && !u->why && !any_code)
+        for (const Leaf& l : leaves)
+            if (!l.folder && rules_ends(l.name.c_str(), ".vilang")) u->kind = Kind::Language, u->modules.push_back(lower(base_of(l.name)));
     if (u->kind == Kind::Other && !u->why) u->why = any_code ? "inside" : "nothing";
 }
 

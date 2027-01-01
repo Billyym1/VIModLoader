@@ -41,9 +41,14 @@ int g_sprites_left;
 bool g_extra;
 bool g_late;
 bool g_synced;
+bool g_hidden;
 bool g_painting;
 
 bool rect_usable() { return sprite_tex_set(g_rect_tex) && nat_usable(Nat::SpriteDict); }
+
+constexpr int kImageFrames = 120;
+int g_image_frames;
+bool g_script_sprite;
 
 const Box* g_clip;
 
@@ -279,12 +284,15 @@ void ui_paint_elem(const Elem& e, ScreenSize size) { draw_elem(e, size, false); 
 
 static bool paint_screen() {
     g_painting = false;
+    if (g_hidden) return false;
     g_extra = extra_ready();
     if (g_extra) extra_begin();
     g_sprites_left = g_extra ? kExtraMax : kMaxSprites;
+    if (!g_extra) extra_listed(true);
     screen_repaint();
+    if (g_image_frames > 0) g_image_frames--, ui_paint_begin();
     surface_paint(&paint_surface);
-    if (!g_extra) return false;
+    if (!g_extra) return extra_listed(false), false;
     extra_end();
     g_extra = false;
     return true;
@@ -302,6 +310,7 @@ void ui_new_frame() {
     extra_frame();
 }
 
+void ui_script_sprite() { g_script_sprite = true, g_image_frames = kImageFrames; }
 void ui_set_late(bool on) { g_late = on; }
 
 void ui_after_scripts() {
@@ -309,6 +318,8 @@ void ui_after_scripts() {
     if (vp::tick_in_pause()) screen_begin();
     finish_frame();
     if (extra_ready()) paint_screen();
+    if (g_script_sprite) extra_on_top();
+    g_script_sprite = false;
 }
 
 void ui_set_rect_texture(SpriteTex t) { g_rect_tex = t; }
@@ -344,6 +355,7 @@ bool ui_start(const Backend* backend) {
 
 void ui_stop() { g_running = false; }
 bool ui_running() { return g_running; }
+void ui_hide(bool on) { g_hidden = on; }
 
 void ui_frame() {
     screen_begin();
@@ -354,7 +366,8 @@ void ui_frame() {
 }
 
 void ui_reset() {
-    g_running = g_late = g_extra = g_synced = false;
+    g_running = g_late = g_extra = g_synced = g_hidden = g_script_sprite = false;
+    g_image_frames = 0;
     extra_reset();
     memset(&g_nb, 0, sizeof g_nb);
     g_rect_tex = SpriteTex{0, 0};

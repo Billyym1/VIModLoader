@@ -8,6 +8,7 @@
 
 #include "../../host/ui/images.h"
 #include "../../host/ui/name64.h"
+#include "../../host/ui/ui.h"
 #include "../web/picture.h"
 #include "thread.h"
 #include "vicehook.h"
@@ -185,6 +186,7 @@ uint64_t vise_picture_icon(uint64_t key) {
 }
 bool vise_picture_native(uint64_t id, const vise_native_ctx_v1* c, uint64_t returns[2]) {
     if ((id != kSprite || c->arg_count < kSpriteCells) && (id != kInDict || c->arg_count < 2)) return false;
+    if (id == kSprite) ui::ui_script_sprite();
     const Picture* const p = find(c->args[0]);
     if (!p) return false;
     returns[0] = returns[1] = 0;

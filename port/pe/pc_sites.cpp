@@ -1,9 +1,11 @@
 #include <string.h>
 
 #include "gone.h"
+#include "guard.h"
 #include "pc_camera.h"
 #include "pc_player.h"
 #include "pc_tick.h"
+#include "pc_wardrobe.h"
 
 namespace vp {
 namespace pe {
@@ -13,7 +15,8 @@ namespace {
 struct Site { uint32_t rva, size; bool table; };
 constexpr uint32_t kMostSize = 48;
 constexpr Site kSites[] = {{kPcFrameCall, 5, false}, {kPcPlayerCall, 5, false}, {kPcCameraCall, 9, false}, {kPcCameraFunctions, 48, true},
-                           {0x3C0C030, 16, false}, {0x3C0ED20, 16, false}, {0x3C0FA70, 16, false}, {0x3C17B00, 16, false}, {0x3E82F40, 16, false}, {0x3E8A3F0, 16, false}};
+                           {0x3C0C030, 16, false}, {0x3C0ED20, 16, false}, {0x3C0FA70, 16, false}, {0x3C17B00, 16, false}, {0x3E82F40, 16, false}, {0x3E8A3F0, 16, false},
+                           {kPcVestOff, 16, false}, {kPcStrip, 16, false}};
 constexpr int kCount = sizeof kSites / sizeof kSites[0];
 uint8_t g_was[kCount][kMostSize];
 uint64_t g_image;
@@ -46,6 +49,14 @@ bool leads_to(uint64_t at, const Gone& g) {
 
 }
 
+uint32_t pc_site_mod(uint32_t rva) {
+    constexpr int kHops = 4;
+    uint64_t at = g_image ? g_image + rva : 0;
+    for (int i = 0; at && i < kHops; i++)
+        if (const uint32_t mod = guard_at(at = next_of(at))) return mod;
+        else if (!pc_spare_holds(at, 14)) break;
+    return 0;
+}
 void pc_sites_keep(uint64_t image) {
     g_image = image;
     for (int i = 0; i < kCount; i++) memcpy(g_was[i], reinterpret_cast<const void*>(image + kSites[i].rva), kSites[i].size);

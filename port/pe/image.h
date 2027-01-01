@@ -30,6 +30,7 @@ using Resolve = void* (*)(const char* dll, const char* name, uint32_t ordinal);
 uint32_t image_room(const uint8_t* file, size_t size);
 Status image_load(const uint8_t* file, size_t size, uint8_t* room, size_t room_size, Resolve resolve, Image* out);
 Status image_adopt(uint8_t* base, size_t size, Resolve resolve, Image* out);
+const FunctionRow* function_at(const Image& m, uint64_t pc);
 void* image_export(const Image& image, const char* name);
 bool file_exports(const uint8_t* file, size_t size, const char* name);
 

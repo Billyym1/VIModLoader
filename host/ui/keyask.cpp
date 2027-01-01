@@ -52,10 +52,10 @@ int place(uint32_t vk) {
     const Natural* const n = natural(vk);
     if (n) {
         const int slot = slot_of(n->button);
-        return taken(slot) ? -1 : slot;
+        return slot < 0 || taken(slot) ? -1 : slot;
     }
     for (const uint32_t button : kOrder)
-        if (!taken(slot_of(button))) return slot_of(button);
+        if (const int slot = slot_of(button); slot >= 0 && !taken(slot)) return slot;
     return -1;
 }
 bool has_button(uint32_t vk) {

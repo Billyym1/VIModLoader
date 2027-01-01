@@ -192,6 +192,7 @@ uint32_t skeleton_bones(uint64_t skeleton) {
 }
 
 void posetree_install(const TreeGame& game, TreeSeen seen) { g_game = game, g_seen = seen, g_observers = nullptr, g_stats = {}; }
+uint64_t posetree_entity(uint32_t number) { return number && g_game.entity_part ? in<uint64_t(uint32_t)>(g_game.entity_part)(number) : 0; }
 bool posetree_known() { return g_game.entity_part && g_game.blend_method && g_game.bone_of && g_game.memory && g_seen; }
 void posetree_begin() {
     if (!g_observers && posetree_known() && (g_observers = static_cast<Observer*>(g_game.memory(sizeof(Observer) * kMostTrees)))) {

@@ -6,7 +6,9 @@
 #include "../../host/core/pose.h"
 #include "../win32/pcimage.h"
 #include "abi.h"
+#include "guard.h"
 #include "host_api.h"
+#include "pc_bones.h"
 #include "pc_code.h"
 #include "pc_world.h"
 #include "thread.h"
@@ -92,7 +94,7 @@ void run() {
         const uint32_t now = pose_stats().painted;
         if (now != before && tells < sizeof kTell / sizeof *kTell && ++painted == kTell[tells]) tells++, tell_kept();
         before = now;
-        if (changed()) pose_retouch(&brush);
+        if (const Inside in(changed() ? pc_site_mod(kPcEvalPose) : 0, VP_DOES_HOOK); changed()) pose_retouch(&brush);
         const PoseStats s = pose_stats();
         if (s.sat) measure(&cost, __builtin_ia32_rdtsc() - from, s.sat);
         if (s.painted && !told++) logf("[pe] primera postura de un mod puesta: %u seguidos, %u vistas", s.sat, s.shot);
@@ -101,7 +103,10 @@ void run() {
 
 }
 
-void pc_pose_install(uint64_t image) { g_image = image, g_running = false; }
+void pc_pose_install(uint64_t image) {
+    g_image = image, g_running = false;
+    pc_bones_install(image);
+}
 uint64_t pc_pose_call(PcCall which) {
     switch (which) {
     case PcCall::BoneIndex: return reinterpret_cast<uint64_t>(&Ms<&bone_index>::call);
@@ -109,7 +114,8 @@ uint64_t pc_pose_call(PcCall which) {
     case PcCall::ParentOf: return reinterpret_cast<uint64_t>(&Ms<&parent_of>::call);
     case PcCall::SkeletonOf: return reinterpret_cast<uint64_t>(&Ms<&skeleton_of>::call);
     case PcCall::HandleOf: return reinterpret_cast<uint64_t>(&Ms<&handle_of_object>::call);
-    default: return 0;
+    case PcCall::EntityPart: return reinterpret_cast<uint64_t>(&Ms<&posetree_entity>::call);
+    default: return pc_bones_call(which);
     }
 }
 bool pc_pose_opens(uint64_t at, uint64_t size) {
@@ -117,6 +123,7 @@ bool pc_pose_opens(uint64_t at, uint64_t size) {
     return g_image && at >= from && size <= kPcEvalEntry && at + size <= from + kPcEvalEntry;
 }
 void pc_pose_frame() {
+    pc_bones_frame();
     static bool told;
     if (g_running || !changed() || (g_running = host_start_script(&run)) || told) return;
     told = true;

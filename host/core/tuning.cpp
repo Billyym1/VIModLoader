@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include "tuning.h"
 
 #include <string.h>
@@ -31,11 +32,31 @@ uint64_t tuning_relationship() {
     return low >= 0 && low <= high && high <= kMostPoints && at<uint8_t>(it + kBlocked) <= 1 ? it : 0;
 }
 
-uint64_t tuning_weapon(uint32_t weapon) {
+uint64_t tuning_about(uint32_t weapon) {
     if (!g_game.weapon_of || !weapon) return 0;
     const uint64_t it = reinterpret_cast<uint64_t (*)(uint32_t)>(g_game.weapon_of)(weapon);
     const uint64_t about = pointer(it) ? at<uint64_t>(it + kAbout) : 0;
-    const uint64_t sheet = pointer(about) ? at<uint64_t>(about + g_game.sheet) : 0;
+    return pointer(about) ? about : 0;
+}
+
+int tuning_weapons(uint32_t* out, int most) {
+    constexpr uint32_t kCount = 0x14, kOffsets = 0x18, kInUse = 0x19, kKey = 0x1C, kMostWeapons = 4096;
+    const uint64_t list = g_game.weapons ? at<uint64_t>(g_game.weapons) : 0, from = pointer(list) ? at<uint64_t>(g_game.weapons_from) : 0;
+    const uint32_t count = pointer(from) ? at<uint32_t>(list + kCount) : 0;
+    const uint64_t offsets = count && count <= kMostWeapons ? at<uint64_t>(list + kOffsets) : 0;
+    int n = 0;
+    for (uint32_t i = 0; pointer(offsets) && i < count; i++) {
+        const uint32_t to = at<uint32_t>(offsets + i * 4);
+        if (!to || !at<uint8_t>(from + to + kInUse) || !at<uint32_t>(from + to + kKey) || !pointer(at<uint64_t>(from + to + kAbout))) continue;
+        if (n < most) out[n] = at<uint32_t>(from + to + kKey);
+        n++;
+    }
+    return n;
+}
+
+uint64_t tuning_weapon(uint32_t weapon) {
+    const uint64_t about = tuning_about(weapon);
+    const uint64_t sheet = about ? at<uint64_t>(about + g_game.sheet) : 0;
     if (!pointer(sheet)) return 0;
     const uint8_t fields[] = {g_game.spread, g_game.bloom, g_game.recovery, g_game.shot};
     for (const uint8_t f : fields) {

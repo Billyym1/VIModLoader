@@ -14,10 +14,15 @@ enum class PcCall : uint8_t {
     HidePiece,
     WeaponOf,
     MenuLayout, MenuEvent, MenuButtons,
-    BoneIndex, EvalPose, ParentOf, SkeletonOf, HandleOf,
+    BoneIndex, EvalPose, ParentOf, SkeletonOf, HandleOf, EntityPart,
+    SkeletonBone, SeeBone, BoneWhere, BoneTurn, MoveOf, SkelUpdate, SetParam,
     PedsNear,
     Native,
-    Ahead0, Ahead1, Ahead2, Ahead3, Ahead4, Ahead5
+    Ahead0, Ahead1, Ahead2, Ahead3, Ahead4, Ahead5,
+    LampOf, LightOf,
+    MakeBuffer, TakeConstants, SetPicture, FindSlot, PictureName, PictureText, PictureStart,
+    DeathComp, GameClock, DamageRequest, DamageTake, DamageMay,
+    KitOf, OutfitOf, KitTag, UnlockFind, SetList, SetOf, ItemOf, VestOff, Strip
 };
 uint64_t pc_money_call(PcCall which);
 uint64_t pc_money_player();

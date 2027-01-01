@@ -21,6 +21,7 @@
 #include "board.h"
 #include "ingame.h"
 #include "install.h"
+#include "keys.h"
 #include "saved.h"
 
 namespace {
@@ -85,7 +86,7 @@ uint64_t stamp_of(uint64_t sum, const std::vector<std::string>& roots) {
     return sum;
 }
 uint64_t mods_stamp(uint64_t sum) { return stamp_of(sum, {g->folders.mods, g->folders.off, g->folders.mods + "/mods", g->folders.off + "/mods"}); }
-uint64_t stamp_now() { return mods_stamp(change_time(g->saves)); }
+uint64_t stamp_now() { return mods_stamp(change_time(g->saves) * 31 + keys_stamp(g->saves)); }
 uint32_t id_of(const Unit& u) {
     const std::string path = u.folder + "/" + u.pieces[0];
     struct stat st;
@@ -124,6 +125,19 @@ std::vector<Unit> rivals(const std::string& name, const std::vector<std::string>
     for (const Unit& u : g->mods) if (same_mod(u, lower(name), modules)) out.push_back(u);
     return out;
 }
+bool one_mod(const std::string& id) {
+    int n = 0;
+    for (const Unit& u : g->mods) n += !id.empty() && keys_id(u) == id;
+    for (const Unit& u : g->on_usb) n += !id.empty() && u.live && keys_id(u) == id;
+    return n == 1;
+}
+void add_keys(std::vector<Row>* rows, const std::string& mine, const std::string& asked) {
+    for (Row& r : *rows) {
+        const std::string id = r.unit.home.empty() || r.unit.live ? keys_id(r.unit) : "";
+        if (one_mod(id)) r.keys_id = id, r.keys = keys_of(mine, id), r.asked = keys_of(asked, id);
+    }
+}
+std::string choices_path() { return join(g->saves, CHOICES_NAME); }
 void publish() {
     std::vector<Row> mods, usb;
     const auto have = [](const Unit& u) {
@@ -134,8 +148,13 @@ void publish() {
     };
     for (const Unit& u : g->mods) mods.push_back({u, u.kind == Kind::Archive ? have(u) : ""});
     for (const Unit& u : g->on_usb) usb.push_back({u, have(u)});
+    std::string mine, asked;
+    if (keys_read(g->saves, false, &mine)) keys_read(g->saves, true, &asked), add_keys(&mods, mine, asked), add_keys(&usb, mine, asked);
+    const std::string common = keys_common(g->saves);
+    const Choices choices = choices_read(choices_path().c_str());
     const uint64_t free = room();
     std::lock_guard<std::mutex> hold(g->lock);
+    g->board.keys = common, g->board.choices = choices;
     g->board.mods = std::move(mods), g->board.usb = std::move(usb);
     g->board.drives = __builtin_popcount(g->drives_seen), g->board.free = free, g->board.ready = true;
     changed();
@@ -195,6 +214,14 @@ Why install(const Unit& u, bool replace, std::string* what) {
 }
 
 Why obey(const Order& order, std::string* what) {
+    if (order.verb == Verb::AllKeys) return with_mods(false, [&] { return keys_save_common(g->saves, order.before, order.after); });
+    if (order.verb == Verb::Keys) return with_mods(false, [&]() -> Why { return one_mod(order.mod) ? keys_save(g->saves, order.mod, order.before, order.after) : "gone"; });
+    if (order.verb == Verb::Logo || order.verb == Verb::Notices) return with_mods(false, [&]() -> Why {
+        const Choices now = choices_read(choices_path().c_str());
+        const int on = static_cast<int>(order.id);
+        const Choices next = order.verb == Verb::Logo ? Choices{on, now.notices} : Choices{now.logo, on};
+        return make_folders(g->saves) && !choices_save(choices_path().c_str(), next) ? nullptr : "savechoice";
+    });
     look_at_mods();
     const Unit* const found = find(order.id);
     if (!found) return "gone";
@@ -299,7 +326,13 @@ bool start_worker() {
 Why accept(const Order& order) {
     if (order.verb == Verb::Stop) { g->meter.stop = true; return nullptr; }
     if (g->has_order) return order.verb == Verb::Look ? nullptr : "working";
-    if (order.verb != Verb::Look) {
+    if (order.verb == Verb::Keys || order.verb == Verb::AllKeys) {
+        if (busy()) return "busy";
+        g->board.op = {g->board.op.number + 1, verb_name(order.verb), "botones", 0, "run", "", ""};
+    } else if (order.verb == Verb::Logo || order.verb == Verb::Notices) {
+        if (busy()) return "busy";
+        g->board.op = {g->board.op.number + 1, verb_name(order.verb), order.id ? "encendido" : "apagado", 0, "run", "", ""};
+    } else if (order.verb != Verb::Look) {
         const Row* const row = g->board.find(order.id);
         if (!row) return "gone";
         if (busy()) return "busy";

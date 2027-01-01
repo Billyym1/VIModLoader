@@ -15,5 +15,9 @@ bool label_set(uint32_t hash, const char* text);
 bool label_clear(uint32_t hash);
 uint32_t label_key(const char* text);
 
+bool label_entry(uint64_t entry);
+void labels_also(const void* (*find)(uint32_t hash));
+Labels labels_hook();
+
 }
 }

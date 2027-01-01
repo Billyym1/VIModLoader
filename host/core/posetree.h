@@ -20,6 +20,7 @@ using TreeSeen = void (*)(uint64_t skeleton, float* values, const Place* places,
 
 void posetree_install(const TreeGame& game, TreeSeen seen);
 bool posetree_known();
+uint64_t posetree_entity(uint32_t number);
 void posetree_begin();
 enum class TreeFollow { None, Seen, Settled };
 TreeFollow posetree_follow(uint64_t object, uint64_t skeleton, bool settle = false);

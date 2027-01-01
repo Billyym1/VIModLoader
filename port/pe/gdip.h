@@ -63,6 +63,7 @@ struct Ink {
     void (*line)(const void* user, int x, int y, int n, uint32_t* out) = nullptr;
 };
 uint32_t multiplied(uint32_t argb);
+void letters_ready();
 void paint(const Graphics& g, const web::Mask& cover, int at_x, int at_y, const Ink& ink, bool rest, int x0 = 0, int x1 = 1 << 20);
 void fill(const Graphics& g, const web::Path& device_path, const Ink& ink, bool odd);
 

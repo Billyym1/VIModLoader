@@ -7,11 +7,11 @@ ifeq ($(GAME_DIR),)
 $(error no se con que version del juego trabajar)
 endif
 
-VIMOD := VImodloader-beta-0.36.1.elf
+VIMOD := VImodloader-beta-0.36.2.elf
 VIMOD_TMP := $(or $(TMPDIR),/tmp)/vimodloader
 VIMOD_HOST ?= $(VIMOD_TMP)/capas.bin
 VERSIONS := $(shell python3 ../tools/juego.py lista)
-RULES := 2185056011
+RULES := 777366336
 VIMOD_CXX := prepare.cpp $(wildcard convert/*.cpp)
 MANAGE_CXX := $(wildcard manage/*.cpp)
 PAGE_FLAGS := -DSCREEN_PAGE='"screen/page.html"' -DSCREEN_FONT='"screen/fonts/GajrajOne-Regular.ttf"'

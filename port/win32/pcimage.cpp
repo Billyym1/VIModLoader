@@ -69,6 +69,10 @@ struct Shown { uint32_t rva, size; uint64_t at; };
 constexpr int kShownMax = 32;
 Shown g_shown[kShownMax];
 int g_shown_count;
+struct Live { uint32_t rva; uint64_t (*where)(); };
+constexpr int kLiveMax = 4;
+Live g_live[kLiveMax];
+int g_live_count;
 constexpr int kCodePages = 256;
 uint32_t g_code[kCodePages];
 int g_code_count;
@@ -128,6 +132,14 @@ bool pc_page_runs(uint64_t address) {
     return false;
 }
 
+void pc_live(uint32_t rva, uint64_t (*where)()) {
+    int i = 0;
+    while (i < g_live_count && g_live[i].rva != rva) i++;
+    if (i == kLiveMax) return;
+    g_live[i] = {rva, where};
+    if (i == g_live_count) g_live_count++;
+}
+
 uint64_t pc_translate(uint64_t address, uint64_t n) {
     if (!pc_holds(address)) return address;
     const uint64_t rva = address - pc_base();
@@ -136,6 +148,8 @@ uint64_t pc_translate(uint64_t address, uint64_t n) {
     if (rva == kPcObjectPool && n == sizeof(uint64_t)) return object_pool();
     for (int i = 0; i < g_shown_count; i++)
         if (inside(rva, n, g_shown[i].rva, g_shown[i].size)) return g_shown[i].at + (rva - g_shown[i].rva);
+    for (int i = 0; n == sizeof(uint64_t) && i < g_live_count; i++)
+        if (rva == g_live[i].rva) return g_live[i].where();
     for (int i = 0; g_placed && i < g_known_count; i++)
         if (inside(rva, n, g_known[i].rva, g_known[i].size)) return address;
     return 0;

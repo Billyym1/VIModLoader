@@ -12,6 +12,7 @@ template <class R, class... A> MsFn<R, A...> vicehook_fn(const char* name) { ret
 const Table* vise_core_table();
 void vise_add(const Image* image, const char* name);
 void vise_start();
+const void* vise_key_teller();
 
 uint64_t vise_own_id(vise_str_view_t name);
 struct ViseOwn { uint64_t id; const char* name; vise_status_t (*fn)(vise_native_ctx_v1*); };
@@ -26,6 +27,16 @@ extern const int kMoneyOwnCount;
 
 const vise_draw_api_v1* vise_draw_begin();
 const vise_luau_ui_bridge_v1* vise_luau_bridge();
+
+int vise_give_table(void* out, uint32_t room, const void* table, uint32_t size);
+int vise_weapon_table(void* out, uint32_t room);
+int vise_cars_table(void* out, uint32_t room);
+int vise_air_table(void* out, uint32_t room);
+const void* vise_shop_table();
+struct Gone;
+void vise_shop_forget(const Gone& g);
+void vise_cars_frame();
+void vise_air_frame();
 
 }
 }

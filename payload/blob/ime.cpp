@@ -64,26 +64,27 @@ Typed ime_poll() {
 }
 const uint16_t* ime_text() { return g_text; }
 
+}
+
 struct Region { uint64_t begin, end, offset; int32_t protection; uint8_t rest[44]; };
 static_assert(sizeof(Region) == 0x48);
-bool has_code(uint64_t slot) {
+bool slot_has_code(uint64_t slot) {
     Region region{};
     const void* const to = *reinterpret_cast<void* const*>(slot);
     constexpr int kExecute = 4, kNoPermission = static_cast<int>(0x80020000u | 13);
     const int rc = to ? GAME(int(const void*, int, void*, size_t), sceKernelVirtualQuery)(to, 0, &region, sizeof region) : -1;
     if (rc == kNoPermission || (rc == 0 && (region.protection & kExecute))) return true;
     char line[128];
-    snprintf(line, sizeof line, "[teclado] casilla %llx -> %p: respuesta %08x, permisos %x", static_cast<unsigned long long>(slot), to, static_cast<unsigned>(rc), static_cast<unsigned>(region.protection));
+    snprintf(line, sizeof line, "casilla %llx -> %p: respuesta %08x, permisos %x", static_cast<unsigned long long>(slot), to, static_cast<unsigned>(rc), static_cast<unsigned>(region.protection));
     logLine(line);
     return false;
 }
 
-}
 
 void ime_install() {
     constexpr uint64_t kSlots[] = {VP_SLOT_sceImeDialogInit, VP_SLOT_sceImeDialogGetStatus, VP_SLOT_sceImeDialogGetResult, VP_SLOT_sceImeDialogTerm, VP_SLOT_sceUserServiceGetInitialUser};
     for (const uint64_t slot : kSlots)
-        if (!has_code(slot)) return logLine("[teclado] el de la consola no esta: no se abrira");
+        if (!slot_has_code(slot)) return logLine("[teclado] el de la consola no esta: no se abrira");
     logLine("[teclado] el de la consola, a mano");
     typing_set({&ime_open, &ime_poll, &ime_text});
 }

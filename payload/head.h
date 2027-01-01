@@ -1,9 +1,10 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 #define VP_HEAD_MAGIC 0x54534856u
-#define VP_HEAD_ABI 24u
+#define VP_HEAD_ABI 26u
 #define VP_LOG_SIZE 32768u
 #define VP_INIT_DONE 5u
 #define VP_INIT_DATA 3u
@@ -62,6 +63,8 @@ struct VpHead {
     uint64_t map;
     uint64_t menu_told;
     uint64_t picture_ask[2];
+    uint64_t guard;
+    uint64_t pad_handle;
 };
 
 enum { VP_DATA_NONE, VP_DATA_READY, VP_DATA_TAKEN };
@@ -75,6 +78,24 @@ static inline uint64_t vp_far_at(uint64_t saves_size, uint64_t assets_size) {
 static inline uint64_t vp_disk_at(uint64_t saves_size, uint64_t assets_size, uint64_t far_size) {
     return (vp_far_at(saves_size, assets_size) + far_size + VP_DATA_ALIGN - 1) & ~(uint64_t)(VP_DATA_ALIGN - 1);
 }
+
+#define VP_MODS 32
+enum { VP_MOD_STARTS, VP_MOD_LOADED, VP_MOD_FAILED };
+enum { VP_DOES_START, VP_DOES_SCRIPT, VP_DOES_THREAD, VP_DOES_KEY, VP_DOES_EVENT, VP_DOES_HOOK, VP_DOES_SOUND };
+enum { VP_CRASH_NONE, VP_CRASH_NOTED, VP_CRASH_ASKED, VP_CRASH_TAKEN };
+struct VpMod {
+    char file[96];
+    uint32_t state;
+    char why[92];
+};
+struct VpGuard {
+    uint32_t now, last;
+    uint32_t crash, culprit;
+    uint32_t count, changes;
+    uint64_t thread;
+    char note[160];
+    struct VpMod mod[VP_MODS];
+};
 
 enum { VP_THING_NONE, VP_THING_CAR, VP_THING_OBJECT, VP_THING_PED };
 #define VP_PROBE_THINGS 256

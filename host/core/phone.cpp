@@ -1,3 +1,4 @@
+// Based on ViceHook (MIT). See THIRD-PARTY.md.
 #include "phone.h"
 
 #include <stddef.h>
@@ -6,6 +7,7 @@
 
 #include "events.h"
 #include "phone_ids.h"
+#include "phonebook_ids.h"
 #include "phone_name.h"
 #include "spawn.h"
 #include "watch.h"
@@ -57,6 +59,8 @@ App g_apps[kPhoneApps];
 int g_app_count;
 uint32_t g_home_ids[kPhoneHomeMax], g_home_flags[kPhoneHomeMax], g_home_labels[kPhoneHomeMax];
 int g_home_count;
+PhoneReminder g_reminders[kPhoneReminders];
+int g_reminder_count;
 uint64_t g_home_signature;
 bool g_building;
 bool g_said_first, g_said_room;
@@ -291,6 +295,32 @@ void remember_home(const List& s) {
     __atomic_add_fetch(&g_generation, 1, __ATOMIC_ACQ_REL);
 }
 
+struct ReminderObject { uint64_t type; uint32_t source, none, title, none2[3], action, none3[3]; uint64_t kind; };
+static_assert(offsetof(ReminderObject, title) == 0x10 && offsetof(ReminderObject, action) == 0x20 && offsetof(ReminderObject, kind) == 0x30, "formas del juego");
+bool is_kind(uint64_t type, uint64_t identity) {
+    constexpr uint64_t kIdentity = 0x10;
+    const uint64_t record = type & kHeader;
+    return record > 0xFFFF && record % 8 == 0 && !(record >> 47) && at<uint64_t>(record + kIdentity) == identity;
+}
+void remember_reminders(uint64_t field) {
+    uint64_t list_at, node_at;
+    ListObject list;
+    ArrayObject data;
+    if (!read(field + sizeof(uint64_t), &list_at) || !read(list_at, &list) || !read(list.data, &data)) return;
+    if ((data.type & kHeader) != g_game.array_type || data.stride != sizeof(uint64_t) || !is_kind(list.type, kReminderList)) return;
+    if (list.count > data.length || list.count > kPhoneReminders) return;
+    PhoneReminder seen[kPhoneReminders];
+    for (uint32_t i = 0; i < list.count; i++) {
+        BoxObject node;
+        ReminderObject item;
+        if (!read(list.data + sizeof data + i * sizeof(uint64_t), &node_at) || !read(node_at, &node) || !is_kind(node.type, kReminderNode)) return;
+        if (!read(node.tile, &item) || !is_kind(item.type, kReminderItem)) return;
+        seen[i] = {item.source, item.title, item.action, item.kind == kReminderText ? kPhoneReminderText : item.kind == kReminderSocial ? kPhoneReminderSocial : item.kind == 0 ? kPhoneReminderNews : 0};
+    }
+    memcpy(g_reminders, seen, sizeof(PhoneReminder) * list.count);
+    g_reminder_count = static_cast<int>(list.count);
+}
+
 int look(uint64_t cell, uint64_t* field, List* s, App apps[kPhoneApps]) {
     const Guard guard;
     if (!guard.held) return 0;
@@ -300,7 +330,7 @@ int look(uint64_t cell, uint64_t* field, List* s, App apps[kPhoneApps]) {
     g_stats.lists++;
     if (!g_said_first && g_log) g_log("movil: encontrada la lista de apps");
     g_said_first = true;
-    if (s->ours || s->last_id == kSettingsApp) remember_home(*s), g_name.home_field(*field), g_tile_type = s->tile_type;
+    if (s->ours || s->last_id == kSettingsApp) remember_home(*s), g_name.home_field(*field), g_tile_type = s->tile_type, remember_reminders(*field);
     store(g_active, true);
     store(g_exiting, false);
     if (s->last_id != kSettingsApp) g_building = true;
@@ -461,6 +491,14 @@ int phone_home(uint32_t* ids, uint32_t* flags, int cap) {
     return g_home_count;
 }
 
+int phone_reminders(PhoneReminder* out, int cap) {
+    if (cap < 0 || (cap && !out) || !start()) return -1;
+    const Guard guard;
+    if (!guard.held) return -1;
+    for (int i = 0; i < g_reminder_count && i < cap; i++) out[i] = g_reminders[i];
+    return g_reminder_count;
+}
+
 int phone_home_generation() { return start() ? static_cast<int>(load(g_generation)) : -1; }
 uint32_t phone_focused() { return start() ? load(g_focus) : 0; }
 uint32_t phone_last_focus() { return start() ? load(g_last_focus) : 0; }
@@ -506,7 +544,7 @@ void phone_reset() {
     g_game = PhoneGame{};
     g_log = nullptr;
     g_stats = PhoneStats{};
-    g_app_count = g_home_count = 0;
+    g_app_count = g_home_count = g_reminder_count = 0;
     g_home_signature = 0;
     g_building = g_said_first = g_said_room = g_active = g_exiting = g_select = g_select_home = g_was_open = false;
     g_generation = g_focus = g_last_focus = g_home_focus = g_exit_age = g_select_focus = g_select_item = 0;

@@ -33,6 +33,7 @@ uint64_t g_print;
 Change g_changes[kChanges];
 uint32_t g_change_count, g_next_look;
 bool g_refused, g_told, g_changed;
+uint32_t g_generation;
 
 template <class T> T at(uint64_t p) { T v; memcpy(&v, reinterpret_cast<const void*>(p), sizeof v); return v; }
 bool pointer(uint64_t p) { return p >= 0x10000 && !(p >> 47); }
@@ -145,7 +146,7 @@ bool look() {
     const uint32_t mask = at<uint32_t>(g_store.at + kKindMask);
     if (now.odd) return refuse("textos del juego: no son como se espera, se quedan los suyos"), false;
     if (now.print == g_print && mask == g_mask) return false;
-    g_changed = true;
+    g_changed = true, g_generation++;
     g_map_count = 0;
     walk([](Map m) {
         for (uint32_t i = 0; i < g_map_count; i++)
@@ -267,6 +268,37 @@ bool texts_changed() {
     }
     return false;
 }
+
+bool texts_sweep(uint32_t* cursor, uint32_t groups, uint64_t (*pick)(uint32_t hash, uint64_t now)) {
+    if (texts_state() != Texts::There) return false;
+    const Hold hold;
+    look();
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < g_map_count; i++) total += g_maps[i].good ? g_maps[i].count : 0;
+    if (!total) return false;
+    if (*cursor >= total) *cursor = 0;
+    uint64_t from = 0;
+    for (uint32_t i = 0; i < g_map_count && groups; i++) {
+        const Map& m = g_maps[i];
+        if (!m.good) continue;
+        if (*cursor >= from + m.count) { from += m.count; continue; }
+        const uint32_t first = static_cast<uint32_t>(*cursor - from), n = m.count - first < groups ? m.count - first : groups;
+        if (host_writable(reinterpret_cast<uint64_t>(m.groups + first), uint64_t{n} * sizeof(Group)))
+            for (uint32_t g = first; g < first + n; g++)
+                for (uint32_t s = 0; s < kSeats; s++) {
+                    if (m.groups[g].mark[s] >= kFree) continue;
+                    uint64_t* const place = &m.groups[g].seat[s].entry;
+                    const uint64_t now = __atomic_load_n(place, __ATOMIC_RELAXED), want = pick(m.groups[g].seat[s].hash, now);
+                    if (want && want != now) __atomic_store_n(place, want, __ATOMIC_RELEASE);
+                }
+        *cursor += n, groups -= n, from += m.count;
+    }
+    if (*cursor < total) return false;
+    *cursor = 0;
+    return true;
+}
+
+uint32_t texts_generation() { return g_generation; }
 
 }
 }

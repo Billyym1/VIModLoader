@@ -1,4 +1,5 @@
 #include "gone.h"
+#include "guard.h"
 #include "vicehook.h"
 
 namespace vp {
@@ -110,6 +111,7 @@ int item_use(int page, int item, int value) {
     if (!it || it->kind == kInfo || it->kind == kLink) return 0;
     if (it->kind != kAction) put_value(*it, value = allowed(*it, value));
     const auto call = it->callback;
+    const Inside in(guard_at(call), VP_DOES_EVENT);
     if (call) call(page, item, value, it->ctx);
     return 1;
 }

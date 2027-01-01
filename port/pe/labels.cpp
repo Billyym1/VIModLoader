@@ -30,6 +30,7 @@ Label g_labels[kLabels];
 uint64_t g_lookup;
 uint32_t g_next_key = 0x5650'0001;
 bool g_any;
+const void* (*g_also)(uint32_t hash);
 
 Label* find(uint32_t hash, bool add) {
     for (int i = 0; i < kLabels; i++) {
@@ -45,12 +46,14 @@ const Entry* on_lookup(uint64_t* table, uint32_t hash, uint8_t exact, uint64_t* 
     constexpr uint64_t kEmpty = 0xFFFFFFFF00000000ull;
     const Lookup original = reinterpret_cast<Lookup>(watch_original(g_lookup));
     const Label* const l = hash ? find(hash, false) : nullptr;
-    if (!l || !__atomic_load_n(&l->on, __ATOMIC_ACQUIRE)) return original(table, hash, exact, found);
+    const auto also = __atomic_load_n(&g_also, __ATOMIC_ACQUIRE);
+    const Entry* const ours = l && __atomic_load_n(&l->on, __ATOMIC_ACQUIRE) ? &l->entry : hash && also ? static_cast<const Entry*>(also(hash)) : nullptr;
+    if (!ours) return original(table, hash, exact, found);
     uint64_t any = kEmpty;
     original(&any, 0, 0, found);
     if (table) *table = any;
     if (found) *found = any;
-    return &l->entry;
+    return ours;
 }
 
 constexpr int kPatience = 600;
@@ -105,6 +108,16 @@ void labels_frame() {
     if (!g_any || !texts_changed()) return;
     for (const Label& l : g_labels)
         if (l.on) text_put(l.hash, &l.entry);
+}
+bool label_entry(uint64_t entry) {
+    const uint64_t from = reinterpret_cast<uint64_t>(g_labels);
+    return entry >= from && entry - from < sizeof g_labels;
+}
+void labels_also(const void* (*find)(uint32_t hash)) { __atomic_store_n(&g_also, find, __ATOMIC_RELEASE); }
+Labels labels_hook() {
+    if (!g_lookup) return Labels::Never;
+    const WatchState now = watch_function(g_lookup, reinterpret_cast<uint64_t>(&on_lookup));
+    return now == kWatchOn ? Labels::Ready : now == kWatchWanted ? Labels::Wait : Labels::Never;
 }
 uint32_t label_key(const char* text) {
     for (Label& l : g_labels)

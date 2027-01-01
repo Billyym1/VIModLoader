@@ -1,4 +1,7 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include <stdlib.h>
+
+#include <initializer_list>
 
 #include "folders.h"
 #include "host_api.h"
@@ -8,10 +11,8 @@ namespace vp {
 namespace pe {
 namespace {
 
-struct Find : Object {
-    char folder[kVfsName], pattern[kVfsName];
-    int next;
-};
+struct Find : Object { FolderItem* items; int count, next; };
+void close_find(Object* o) { free(static_cast<Find*>(o)->items); }
 
 void lower(char* s) {
     for (; *s; s++) *s = static_cast<char>(vp_disk_letter(*s));
@@ -42,16 +43,21 @@ int CreateDirectoryW(const wchar_t* name, void*) {
     char path[kVfsName];
     if (!to_local(name, path)) return 0;
     if (attributes_of(path) != kNoAttributes) return answer(false, kErrAlreadyExists);
-    folder_add(path);
-    return 1;
+    return answer(folder_add(path), kErrAccess);
 }
 int DeleteFileW(const wchar_t* name) {
     char path[kVfsName];
-    return to_local(name, path) && answer(vfs_remove(path), kErrFileNotFound);
+    if (!to_local(name, path)) return 0;
+    const uint32_t a = attributes_of(path);
+    return a != kNoAttributes && a & kAttrDir ? answer(false, kErrAccess) : answer(vfs_remove(path), kErrFileNotFound);
 }
-int MoveFileExW(const wchar_t* from, const wchar_t* to, uint32_t) {
+int MoveFileExW(const wchar_t* from, const wchar_t* to, uint32_t flags) {
+    constexpr uint32_t kReplace = 1;
     char a[kVfsName], b[kVfsName];
-    return to_local(from, a) && to_local(to, b) && answer(vfs_rename(a, b), kErrFileNotFound);
+    if (!to_local(from, a) || !to_local(to, b)) return 0;
+    if (attributes_of(a) == kNoAttributes) return answer(false, kErrFileNotFound);
+    if (!(flags & kReplace) && strcmp(a, b) && attributes_of(b) != kNoAttributes) return answer(false, kErrAlreadyExists);
+    return answer(vfs_rename(a, b), kErrAccess);
 }
 
 int MoveFileW(const wchar_t* from, const wchar_t* to) { return MoveFileExW(from, to, 0); }
@@ -68,6 +74,31 @@ int CopyFileW(const wchar_t* from, const wchar_t* to, int only_new) {
     return answer(ok, kErrAccess);
 }
 
+int CopyFileExW(const wchar_t* from, const wchar_t* to, void*, void*, const int* cancel, uint32_t flags) {
+    constexpr uint32_t kAborted = 1235, kOnlyNew = 1;
+    return cancel && *cancel ? answer(false, kAborted) : CopyFileW(from, to, flags & kOnlyNew);
+}
+struct CopyHow { uint32_t size, flags; };
+uint32_t CopyFile2(const wchar_t* from, const wchar_t* to, const CopyHow* how) { return CopyFileW(from, to, how && how->flags & 1) ? 0 : 0x80070000 | thread_now()->last_error; }
+int CreateDirectoryExW(const wchar_t*, const wchar_t* name, void* rights) { return CreateDirectoryW(name, rights); }
+uint32_t GetTempFileNameW(const wchar_t* folder, const wchar_t* prefix, uint32_t number, wchar_t* out) {
+    static uint32_t last;
+    size_t n = 0;
+    while (folder[n] && n < kPathMax - 14) out[n] = folder[n], n++;
+    if (n && out[n - 1] != L'\\') out[n++] = L'\\';
+    for (int i = 0; i < 3 && prefix && prefix[i]; i++) out[n++] = prefix[i];
+    for (uint32_t tries = 0; tries < 0xffff; tries++) {
+        const uint32_t v = number ? number & 0xffff : (last = (last ? last + 1 : clock_ms() | 1) & 0xffff);
+        char end[16], path[kVfsName];
+        const int k = snprintf(end, sizeof end, "%x.tmp", v);
+        for (int i = 0; i <= k; i++) out[n + static_cast<size_t>(i)] = static_cast<wchar_t>(end[i]);
+        if (number) return v;
+        if (!to_local(out, path)) return 0;
+        if (v && attributes_of(path) == kNoAttributes) return vfs_write(path, "", 0) ? v : (set_error(kErrAccess), 0);
+    }
+    return set_error(kErrExists), 0;
+}
+
 struct FindData {
     uint32_t attributes, times[6], size_high, size_low, reserved[2];
     wchar_t name[kPathMax], short_name[14];
@@ -75,11 +106,8 @@ struct FindData {
 static_assert(sizeof(FindData) == 592, "WIN32_FIND_DATAW");
 int FindNextFileW(void* h, FindData* out) {
     Find* const f = handle_as<Find>(h, Kind::Find);
-    if (!f) return answer(false, kErrBadHandle);
-    FolderItem item;
-    do {
-        if (!folder_item(f->folder, &f->next, &item)) return answer(false, kErrNoMoreFiles);
-    } while (!name_matches(f->pattern, item.name));
+    if (!f || f->next == f->count) return answer(false, f ? kErrNoMoreFiles : kErrBadHandle);
+    const FolderItem& item = f->items[f->next++];
     memset(out, 0, sizeof *out);
     out->attributes = item.folder ? kAttrDir : kAttrFile;
     out->size_high = static_cast<uint32_t>(item.size >> 32), out->size_low = static_cast<uint32_t>(item.size);
@@ -88,19 +116,35 @@ int FindNextFileW(void* h, FindData* out) {
     return 1;
 }
 int FindClose(void* h) { return answer(handle_drop(h), kErrBadHandle); }
-void* FindFirstFileExW(const wchar_t* pattern, int, FindData* out, int, void*, uint32_t) {
+bool add_item(Find* f, const FolderItem& item) {
+    if (f->count % 32 == 0) {
+        FolderItem* const more = static_cast<FolderItem*>(malloc(static_cast<size_t>(f->count + 32) * sizeof *more));
+        if (!more) return false;
+        if (f->count) memcpy(static_cast<void*>(more), f->items, static_cast<size_t>(f->count) * sizeof *more);
+        free(f->items), f->items = more;
+    }
+    return f->items[f->count++] = item, true;
+}
+void* FindFirstFileExW(const wchar_t* pattern, int, FindData* out, int only, void*, uint32_t) {
+    constexpr int kOnlyFolders = 1;
     void* const bad = reinterpret_cast<void*>(kBadHandle);
-    char path[kVfsName];
+    char path[kVfsName], what[kVfsName];
     if (!to_local(pattern, path)) return bad;
     char* const slash = strrchr(path, '/');
-    char what[kVfsName];
     strcpy(what, slash ? slash + 1 : path);
     if (slash) *slash = '\0';
     else path[0] = '\0';
+    if (!strcmp(what, "*.*")) strcpy(what, "*");
     if (!folder_exists(path)) return set_error(kErrPathNotFound), bad;
     Find* const f = make_object<Find>(Kind::Find);
     if (!f) return set_error(kErrAccess), bad;
-    strcpy(f->folder, path), strcpy(f->pattern, what);
+    f->close = &close_find;
+    FolderItem item{};
+    item.folder = true;
+    for (const char* const dots : {".", ".."}) if (name_matches(what, dots)) strcpy(item.name, dots), add_item(f, item);
+    const int first = f->count;
+    for (int at = 0; folder_item(path, &at, &item);) if (name_matches(what, item.name) && (item.folder || only != kOnlyFolders) && !add_item(f, item)) break;
+    if (f->count > first) qsort(f->items + first, static_cast<size_t>(f->count - first), sizeof item, [](const void* a, const void* b) { return strcasecmp(static_cast<const FolderItem*>(a)->name, static_cast<const FolderItem*>(b)->name); });
     void* const h = handle_of(f);
     if (FindNextFileW(h, out)) return h;
     handle_drop(h);
@@ -120,6 +164,10 @@ uint32_t GetCurrentDirectoryW(uint32_t cap, wchar_t* out) {
     dir[sizeof dir - 2] = '\0';
     return put_wide(dir, out, cap);
 }
+int SetCurrentDirectoryW(const wchar_t* name) {
+    char path[kVfsName];
+    return to_local(name, path) && answer(!*path, kErrPathNotFound);
+}
 uint32_t GetFullPathNameW(const wchar_t* name, uint32_t cap, wchar_t* out, wchar_t** file) {
     char path[kPathMax], full[kPathMax + sizeof kGameDir];
     if (!local_path(name, path, sizeof path)) return set_error(kErrPathNotFound), 0;
@@ -138,8 +186,8 @@ uint32_t GetWindowsDirectoryW(wchar_t* out, uint32_t cap) { return put_wide("C:\
 
 const Row kRows[] = {
     VP_ROW(GetFileAttributesW), VP_ROW(GetFileAttributesExW), VP_ROW(CreateDirectoryW), VP_ROW(DeleteFileW), VP_ROW(MoveFileExW),
-    VP_ROW(MoveFileW), VP_ROW(CopyFileW), VP_ROW(FindFirstFileExW), VP_ROW(FindFirstFileW), VP_ROW(FindNextFileW), VP_ROW(FindClose),
-    VP_ROW(GetCurrentDirectoryW), VP_ROW(GetFullPathNameW), VP_ROW(GetSystemDirectoryW), VP_ROW(GetWindowsDirectoryW),
+    VP_ROW(MoveFileW), VP_ROW(CopyFileW), VP_ROW(CopyFileExW), VP_ROW(CopyFile2), VP_ROW(CreateDirectoryExW), VP_ROW(GetTempFileNameW), VP_ROW(FindFirstFileExW), VP_ROW(FindFirstFileW), VP_ROW(FindNextFileW), VP_ROW(FindClose),
+    VP_ROW(GetCurrentDirectoryW), VP_ROW(SetCurrentDirectoryW), VP_ROW(GetFullPathNameW), VP_ROW(GetSystemDirectoryW), VP_ROW(GetWindowsDirectoryW), VP_ROW_AS("GetSystemWindowsDirectoryW", GetWindowsDirectoryW),
 };
 const Table kTable = table_of(kRows);
 
@@ -177,10 +225,7 @@ bool local_path(const wchar_t* w, char* out, size_t cap) {
     if (!strncasecmp(p, kGameDir, kRoot)) p += kRoot;
     else if (!strncasecmp(p, kGameDir, kRoot - 1) && !p[kRoot - 1]) p += kRoot - 1;
     else if (strchr(p, ':') || p[0] == '\\') return false;
-    if (!tidy(p)) return false;
-    constexpr size_t kMods = 5, kBeside = 12;
-    if (!strncasecmp(p, "mods\\scripts", kBeside) && (!p[kBeside] || p[kBeside] == '\\') && !folder_exists("mods/scripts")) p += kMods;
-    if (strlen(p) >= cap) return false;
+    if (!tidy(p) || strlen(p) >= cap) return false;
     strcpy(out, p);
     return true;
 }

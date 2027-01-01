@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include "world_lists.h"
 
 #include <string.h>
@@ -11,21 +12,12 @@ constexpr uint32_t kTypeAt = 0x30;
 constexpr uint8_t kTypes[kKinds] = {3, 0, 4};
 
 constexpr uint32_t kAirRow = 24, kAirNameAt = 4, kAirRows = 4096;
-struct AirRow { int32_t place; float first, second; };
-struct AirChange {
-    int32_t kind, count;
-    const AirRow* rows;
-    uint8_t none[0x38];
-    uint32_t flags, more;
-    int32_t priority, curve;
-    float strength, last;
-};
-static_assert(sizeof(AirChange) == 0x60 && __builtin_offsetof(AirChange, flags) == 0x48 && __builtin_offsetof(AirChange, strength) == 0x58, "un cambio");
+constexpr uint32_t kAirNormalAt = 8, kAirBlendAt = 0x14;
+constexpr uint32_t kAirOthersAt = 0x48, kAirOtherCountAt = 0x68, kAirListAt = 0x70, kAirListCountAt = 0x78, kAirMainAt = 0x16A0, kAirExtraAt = 0x16B0, kAirInsideAt = 0x308, kAirScaleAt = 0x31C;
 constexpr uint32_t kAirFlags = 4;
-constexpr int32_t kAirPriority = 13100;
 
 ListGame g_game;
-struct AirSet { uint32_t name; int32_t place; float value; };
+struct AirSet { uint32_t name; AirVar var; float value; };
 AirSet g_air[kAirMost];
 int g_air_count;
 AirRow g_rows[kAirMost];
@@ -77,13 +69,26 @@ int list_all(Kind kind, WorldRef* out, int room) {
         if (!taken(l, i)) continue;
         const uint64_t it = l.first + static_cast<uint64_t>(i) * l.size;
         if (type && at<uint8_t>(it + kTypeAt) != type) continue;
-        alignas(16) WorldRef who = {};
-        reinterpret_cast<void (*)(uint64_t, WorldRef*, uint32_t)>(g_game.name_of)(it, &who, 0);
-        if (!who.a || !who.b || who.a == ~0ull || who.b == ~0ull) continue;
+        WorldRef who;
+        if (!list_name_of(it, &who)) continue;
         if (n < room) out[n] = who;
         n++;
     }
     return n;
+}
+
+bool list_name_of(uint64_t object, WorldRef* out) {
+    if (!g_game.name_of || !pointer(object)) return false;
+    alignas(16) WorldRef who = {};
+    reinterpret_cast<void (*)(uint64_t, WorldRef*, uint32_t)>(g_game.name_of)(object, &who, 0);
+    return who.a && who.b && who.a != ~0ull && who.b != ~0ull && (*out = who, true);
+}
+uint32_t list_pool_number(Kind kind, uint64_t object) {
+    List l;
+    if (!list_of(kind, &l) || object < l.first) return kNoPoolNumber;
+    const uint64_t far = object - l.first, i = far / l.size;
+    if (far % l.size || i >= l.room || !taken(l, static_cast<uint32_t>(i))) return kNoPoolNumber;
+    return (at<uint32_t>(l.spots + i * 4) & ~kNoPoolNumber) | static_cast<uint32_t>(i);
 }
 
 const char* game_label(uint32_t label) {
@@ -97,13 +102,53 @@ bool air_get(uint32_t name, float* value) {
     *value = at<float>(g_game.air + static_cast<uint32_t>(place) * 4);
     return true;
 }
+bool air_var(uint32_t name, AirVar* out) { return air_var_at(air_place(name), out); }
+bool air_var_at(int place, AirVar* out) {
+    const uint64_t rows = place >= 0 && g_game.air_names && g_game.air ? at<uint64_t>(g_game.air_names) : 0, row = rows + static_cast<uint32_t>(place) * kAirRow;
+    if (!pointer(rows) || static_cast<uint32_t>(place) >= kAirRows || at<int32_t>(row) != place) return false;
+    *out = {place, at<uint32_t>(row + kAirBlendAt), at<float>(row + kAirNormalAt), at<float>(g_game.air + static_cast<uint32_t>(place) * 4)};
+    return true;
+}
+AirRow air_row(const AirVar& var, float value) {
+    constexpr uint32_t kWeighted = 3;
+    return {var.place, value, var.blend == kWeighted ? 1.f : value};
+}
+AirChange air_change(const AirRow* rows, int count, int32_t priority) { return {1, count, rows, {}, 0, {}, 0, {}, kAirFlags, 0, priority, -1, 1.f, 0.f}; }
+void air_put(const AirChange* change, float strength, int32_t priority) {
+    if (g_game.air_push) reinterpret_cast<void (*)(const AirChange*, float, int32_t)>(g_game.air_push)(change, strength, priority);
+}
+int air_changes(const AirChange* const** out) {
+    const uint64_t list = g_game.air_cycle ? at<uint64_t>(g_game.air_cycle + kAirListAt) : 0;
+    if (!pointer(list)) return 0;
+    *out = reinterpret_cast<const AirChange* const*>(list);
+    return at<uint16_t>(g_game.air_cycle + kAirListCountAt);
+}
+int air_line(bool main, const AirLine** out) {
+    const uint64_t line = g_game.air_cycle ? g_game.air_cycle + (main ? kAirMainAt : kAirExtraAt) : 0, first = line ? at<uint64_t>(line) : 0;
+    if (!pointer(first)) return 0;
+    *out = reinterpret_cast<const AirLine*>(first);
+    return at<uint16_t>(line + 8);
+}
+bool air_state(AirState* out) {
+    if (!g_game.air_state || !g_game.air_cycle) return false;
+    const uint64_t s = g_game.air_state, others = g_game.air_cycle + kAirOthersAt;
+    *out = {at<int32_t>(s), at<float>(s + 4), at<int32_t>(s + 8), at<float>(s + 0xC), at<float>(s + 0x10), at<uint8_t>(s + 0x14),
+            at<float>(s + kAirInsideAt), at<float>(s + kAirScaleAt), {}, {}, at<int32_t>(g_game.air_cycle + kAirOtherCountAt)};
+    if (out->others < 0 || out->others > 4) out->others = 0;
+    for (int i = 0; i < out->others; i++) {
+        out->from[i] = at<uint32_t>(others + static_cast<uint32_t>(i) * 8);
+        out->to[i] = at<uint32_t>(others + static_cast<uint32_t>(i) * 8 + 4);
+    }
+    return true;
+}
+
 bool air_set(uint32_t name, float value) {
-    const int place = g_game.air_push ? air_place(name) : -1;
-    if (place < 0) return false;
+    AirVar var;
+    if (!g_game.air_push || !air_var(name, &var)) return false;
     for (int i = 0; i < g_air_count; i++)
         if (g_air[i].name == name) return g_air[i].value = value, true;
     if (g_air_count == kAirMost) return false;
-    g_air[g_air_count++] = {name, place, value};
+    g_air[g_air_count++] = {name, var, value};
     return true;
 }
 void air_clear(uint32_t name) {
@@ -114,9 +159,9 @@ void air_clear(uint32_t name) {
 }
 void air_frame() {
     if (!g_air_count) return;
-    for (int i = 0; i < g_air_count; i++) g_rows[i] = {g_air[i].place, g_air[i].value, g_air[i].value};
-    g_change = {1, g_air_count, g_rows, {}, kAirFlags, 0, kAirPriority, -1, 1.f, 0.f};
-    reinterpret_cast<void (*)(const AirChange*, float, int32_t)>(g_game.air_push)(&g_change, 1.f, -1);
+    for (int i = 0; i < g_air_count; i++) g_rows[i] = air_row(g_air[i].var, g_air[i].value);
+    g_change = air_change(g_rows, g_air_count, kAirLast);
+    air_put(&g_change, 1.f, -1);
 }
 
 }

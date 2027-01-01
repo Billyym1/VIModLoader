@@ -113,6 +113,7 @@ bool bridge_resolve_default(uint64_t id, NativeTarget* out) {
 
 BridgeStats bridge_stats() { return g_stats; }
 uint64_t bridge_busy() { return g_busy; }
+bool bridge_half_done() { return g_pending_valid || g_top != 0; }
 
 void bridge_reset() {
     g_resolver = nullptr;

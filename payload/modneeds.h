@@ -45,7 +45,7 @@ static int needs_here(const struct ModSet* s, const char* dll) {
     }
     return 0;
 }
-static void needs_of_dll(const struct ModSet* s, const char* path, void* who, NeedTold told) {
+static void imports_of_dll(const char* path, void* who, NeedTold told) {
     enum { IMPORTS = 24 + 112 + 8, ROW = 20, NAME = 12 };
     size_t len = 0;
     uint32_t pe = 0, rva = 0;
@@ -59,10 +59,16 @@ static void needs_of_dll(const struct ModSet* s, const char* path, void* who, Ne
             const size_t text = name ? need_place(d, len, name) : len;
             if (text == len || !memchr(d + text, 0, len - text)) break;
             const char* const dll = (const char*)d + text;
-            if (*dll && !need_given(dll) && !needs_here(s, dll)) told(who, path, dll);
+            if (*dll && !need_given(dll)) told(who, path, dll);
         }
     }
     free(d);
+}
+
+struct NeedAsk { const struct ModSet* s; void* who; NeedTold told; };
+static void needs_missing(void* who, const char* path, const char* dll) {
+    const struct NeedAsk* const a = who;
+    if (!needs_here(a->s, dll)) a->told(a->who, path, dll);
 }
 
 static void mods_needs(const struct ModSet* s, void* who, NeedTold told) {
@@ -71,7 +77,8 @@ static void mods_needs(const struct ModSet* s, void* who, NeedTold told) {
     for (int i = 0; i < s->count; i++) {
         const struct ModFile* const f = &s->list[i];
         if (!is_mod_file(f->name)) continue;
-        needs_of_dll(s, f->path, who, told);
+        struct NeedAsk ask = {s, who, told};
+        imports_of_dll(f->path, &ask, needs_missing);
         if (!asked || !file_says(f->path, kLuaInside)) continue;
         for (int k = 0; k < NEED_MACHINES; k++) have[k] |= file_says(f->path, kMachines[k].says);
     }

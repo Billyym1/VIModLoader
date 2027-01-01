@@ -256,6 +256,17 @@ bool vfs_remove(const char* path) {
     return true;
 }
 
+void vfs_let_go(const char* path) {
+    char name[kVfsName];
+    VfsFile* const f = normalize(path, name) ? find(name) : nullptr;
+    if (!f || f->removed) return;
+    begin(f);
+    __atomic_store_n(&f->version, 0u, __ATOMIC_RELEASE);
+    if (f->capacity) free(f->data);
+    f->data = nullptr, f->size = f->capacity = 0, f->removed = 1;
+    ready(f);
+}
+
 bool vfs_rename(const char* from, const char* to) {
     char name[kVfsName], other[kVfsName];
     if (!normalize(from, name) || !normalize(to, other)) return false;
@@ -273,6 +284,10 @@ void vfs_hold(const char* path, VfsHold how) {
     if (VfsFile* const f = const_cast<VfsFile*>(vfs_find(path))) __atomic_store_n(&f->held, static_cast<uint32_t>(how), __ATOMIC_RELEASE);
 }
 
+bool vfs_set_time(const char* path, uint64_t time) {
+    VfsFile* const f = const_cast<VfsFile*>(vfs_bring(path));
+    return f && (f->time = time, true);
+}
 uint64_t vfs_now() {
     constexpr uint64_t kFrom1601 = 11644473600ull;
     int64_t tv[2] = {};

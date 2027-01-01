@@ -17,6 +17,14 @@
 #include "host_menu.h"
 #include "host_loader.h"
 #include "host_pose.h"
+#include "host_pics.h"
+#include "host_radio.h"
+#include "host_cars.h"
+#include "host_threads.h"
+#include "host_bones.h"
+#include "host_damage.h"
+#include "host_shops.h"
+#include "host_wardrobe.h"
 #include "host_tuning.h"
 #include "host_world.h"
 #include "host_natives.h"
@@ -42,7 +50,17 @@
 #include "tick.h"
 #include "savehold.h"
 #include "menuhooks.h"
+#include "bones.h"
+#include "damage.h"
+#include "shops.h"
+#include "wardrobe.h"
 #include "pose.h"
+#include "gamepics.h"
+#include "heaps.h"
+#include "radio.h"
+#include "swaps.h"
+#include "cars.h"
+#include "scripts.h"
 #include "tuning.h"
 #include "typing.h"
 #include "watch.h"
@@ -59,6 +77,7 @@
 #include "pad.h"
 #include "ime.h"
 #include "padgate.h"
+#include "pads.h"
 #include "probe.h"
 #include "own_tex.h"
 #include "page_sheet.h"
@@ -99,6 +118,7 @@ VP_HIDDEN uint64_t vp_blob_measure(uint64_t to, uint64_t image, float* size, uin
 VP_HIDDEN int vp_blob_pad(int handle, void* data);
 VP_HIDDEN extern uint8_t vp_turn_due;
 VP_HIDDEN extern uint64_t g_watches;
+VP_HIDDEN VpGuard vp_guard;
 VP_HIDDEN void vp_watch_stub_0();
 VP_HIDDEN void vp_watch_stub_1();
 VP_HIDDEN void vp_watch_stub_2();
@@ -162,6 +182,12 @@ static bool can_write(uint64_t at, uint64_t size) {
 #else
 static bool can_write(uint64_t, uint64_t) { return true; }
 #endif
+
+static void* texture_room(size_t n) {
+    vp::HeapRoom room;
+    if (vp::heap_room(0, &room) && room.free < n + vp::kHeapVeryLow) return nullptr;
+    return (*(void* (**)(size_t))VP_SLOT_malloc)(n);
+}
 
 #ifdef VP_HAS_PE
 namespace vp { namespace pe { bool sharp_ink(uint32_t code, int em, ui::SharpInk* out); } }
@@ -267,9 +293,13 @@ void install_phone() {
                        VP_WORLD_POLICE_LOCK, VP_WORLD_LOCK_TAKE, VP_WORLD_LOCK_RELEASE, VP_WORLD_FIT_PART, VP_WORLD_UNFIT_PART,
                        VP_WORLD_ITEM_CATALOG, VP_WORLD_KIT_CATALOG, VP_WORLD_ITEM_BASE, VP_PAINT_COLOUR_CATALOG, VP_WORLD_WEATHER, VP_VM_OLD, VP_VM_ARRAY_TYPE, VP_VM_SIZE});
     vp::paint_install({VP_PAINT_NATIVE_ID, VP_PAINT_NATIVE_VA, VP_WORLD_ITEM_CATALOG, VP_PAINT_COLOUR_CATALOG, static_cast<uint32_t>(VP_PAINT_LINK_TYPE)});
-    vp::places_install({VP_PLACES_MISSION_FLAG, VP_PLACES_PROPERTIES, VP_PLACES_INTERIORS, VP_PLACES_ACTIONS, static_cast<uint32_t>(VP_PLACES_ACTION_COUNT)});
-    vp::lists_install({{VP_LOOK_PED_POOL, VP_LISTS_CAR_POOL, VP_OBJECT_POOL}, VP_LISTS_NAME_OF, VP_LISTS_AIR_NAMES, VP_LISTS_AIR_VALUES, VP_LISTS_AIR_PUSH, VP_LABEL_TEXT_FN});
-    vp::tuning_install({VP_TUNING_RELATIONSHIP, VP_TUNING_WEAPON_OF, VP_TUNING_SHEET, VP_TUNING_SPREAD, VP_TUNING_BLOOM, VP_TUNING_RECOVERY, VP_TUNING_SHOT, VP_TUNING_STORY_FLAG});
+    vp::places_install({VP_PLACES_MISSION_FLAG, VP_PLACES_PROPERTIES, VP_PLACES_INTERIORS, VP_PLACES_ACTIONS, static_cast<uint32_t>(VP_PLACES_ACTION_COUNT), VP_PLACES_ROUTES});
+    vp::lists_install({{VP_LOOK_PED_POOL, VP_LISTS_CAR_POOL, VP_OBJECT_POOL}, VP_LISTS_NAME_OF, VP_LISTS_AIR_NAMES, VP_LISTS_AIR_VALUES, VP_LISTS_AIR_PUSH, VP_LABEL_TEXT_FN, VP_LISTS_AIR_CYCLE, VP_LISTS_AIR_STATE});
+    vp::tuning_install({VP_TUNING_RELATIONSHIP, VP_TUNING_WEAPON_OF, VP_TUNING_SHEET, VP_TUNING_SPREAD, VP_TUNING_BLOOM, VP_TUNING_RECOVERY, VP_TUNING_SHOT, VP_TUNING_STORY_FLAG, VP_TUNING_WEAPONS, VP_TUNING_WEAPONS_FROM});
+    vp::cars_install({VP_CARS_COLUMNS, VP_CARS_PLACES, VP_CARS_STORES});
+    vp::scripts_install({VP_THREADS_POOL, VP_THREADS_COUNT, VP_VM_OLD, VP_VM_SIZE, VP_THREADS_HEAPS, VP_VM_ARRAY_TYPE});
+    vp::gamepics_install({VP_PICS_ITEMS, VP_PICS_TILE_FIND, VP_PICS_TILE_SLOTS, VP_PICS_TILE_HOLD, VP_PICS_TILE_HOLDER, VP_PICS_TILE_FREE, VP_PICS_SCREENS});
+    vp::radio_install({VP_RADIO_MANAGER, VP_RADIO_ALLOC, VP_RADIO_MAKE, VP_RADIO_OF_PLAYER, VP_RADIO_REQUEST});
     vp::menuhooks_install({VP_MENU_LAYOUT, VP_MENU_EVENT, VP_LOOSE_GET_DEVICE, *(void* (**)(size_t))VP_SLOT_malloc, g_head.by_data != 0,
                             {VP_MENU_TOLD_FN, VP_MENU_TOLD_SCOPE, VP_MENU_TOLD_EVENT, static_cast<uint32_t>(VP_MENU_TOLD_AT), VP_MENU_LATE_EVENT,
                              static_cast<uint32_t>(VP_MENU_LATE_AT), static_cast<uint32_t>(VP_MENU_LATE_ENTRY)},
@@ -278,6 +308,14 @@ void install_phone() {
                       static_cast<uint32_t>(VP_LOOK_PED_CLASS), *(void* (**)(size_t))VP_SLOT_malloc,
                       {VP_POSE_TREE_ENTITY_PART, VP_POSE_TREE_BLEND_METHOD, VP_POSE_BONE_OF, static_cast<uint32_t>(VP_POSE_TREE_TRACK_MOVE), static_cast<uint32_t>(VP_POSE_TREE_TRACK_TURN),
                        static_cast<uint32_t>(VP_POSE_TREE_TRACK_SIZE), *(void* (**)(size_t))VP_SLOT_malloc, VP_POSE_TREE_CLOTH_METHOD, VP_POSE_TREE_NODE_BASES}, g_head.by_data != 0});
+    vp::damage_install({VP_DAMAGE_TAKE, VP_DAMAGE_MAY, VP_DAMAGE_DEATH, VP_DAMAGE_CLOCK, VP_DAMAGE_LIMBS, VP_DAMAGE_BULLETS, static_cast<uint32_t>(VP_LOOK_PED_CLASS), static_cast<uint32_t>(VP_DAMAGE_NO_LIMB)});
+    vp::wardrobe_install({VP_WARDROBE_OUTFIT_OF, VP_WARDROBE_OUTFITS, VP_WARDROBE_KIT_OF, VP_WARDROBE_KITS, VP_WARDROBE_KIT_TAG, VP_WARDROBE_SET_OF, VP_WARDROBE_SETS, VP_WARDROBE_UNLOCKS, VP_WARDROBE_ITEM_OF,
+                          VP_WARDROBE_VEST_OFF, VP_WARDROBE_STRIP, static_cast<uint32_t>(VP_WARDROBE_VEST), static_cast<uint32_t>(VP_LOOK_PED_CLASS)});
+#ifdef VP_HAS_PORT
+    vp::shops_install({VP_SHOPS_CATALOG, VP_SHOPS_LOCK, VP_SHOPS_TAKE, VP_LOCK_RELEASE_FN, &vp::host_readable, &vp::host_writable, &malloc, &free});
+#endif
+    vp::bones_install({VP_POSE_BONE_OF, VP_BONES_WORLD_POS, VP_BONES_BONE_POSE, VP_BONES_SEE_BONE, VP_BONES_SKEL_UPDATE, VP_BONES_SET_PARAM, VP_BONES_MOVE_OF, VP_BONES_MOVES,
+                       VP_BONES_TYPE_LOOK, VP_BONES_TYPE_MOTION, VP_BONES_TYPE_STORE});
     vp::camera_install({VP_CAMERA_COMPONENTS, static_cast<uint32_t>(VP_CAMERA_KEY), VP_CAMERA_FUNCTIONS, static_cast<uint32_t>(VP_CAMERA_ACTIVE)});
     vp::look_install({static_cast<uint32_t>(VP_LOOK_PED_CLASS), VP_LOOK_MODELS, VP_LOOK_MODEL_THERE, VP_LOOK_MODEL_FILES, VP_LOOK_MODEL_APART,
                       VP_LOOK_WHOLE_KEY, VP_LOOK_WHOLE_FILE, VP_LOOK_PUT_ON, VP_LOOK_PED_INFO, VP_LOOK_PIECES, VP_LOOK_TAKE_OFF, VP_LOOK_TAKE_OFF_ITEM,
@@ -360,6 +398,7 @@ void start_ui() {
     use_sheets(kSheets, {VP_TEX_SHEET6_DICT, VP_TEX_SHEET6_NAME});
     vp::ui::own_tex_install({{VP_LOGO_COUNT, VP_LOGO_BUCKETS, VP_LOGO_ENTRIES, VP_LOGO_STRIDE, VP_LOGO_POOL}, {VP_TEX_SHEET6_DICT, VP_TEX_SHEET6_NAME},
                              *(void* (**)(size_t))VP_SLOT_malloc, &can_write, &logLine});
+    vp::ui::swaps_install({&texture_room, &can_write});
 #ifdef VP_HAS_WIN32
     void* (*const take)(size_t) = &malloc;
     void (*const give)(void*) = &free;
@@ -428,6 +467,7 @@ static void start_all() {
     vp::spawn_install(VP_SCRIPT_ROOTS, g_head.thread_base ? &simulated_thread_base : nullptr);
     if (g_head.assets) vp::assets_mount((const void*)g_head.assets, g_head.assets_size);
     g_head.fetches = (uint64_t)vp::fetch_table();
+    g_head.guard = (uint64_t)&vp_guard;
     if (!start_clock()) return;
     install_phone();
     vp::ui::mark_install({VP_LOGO_FN, VP_LOGO_MAKE, VP_LOGO_ADD, VP_LOGO_COUNT, VP_LOGO_BUCKETS, VP_LOGO_ENTRIES, VP_LOGO_STRIDE, VP_LOGO_POOL, VP_LOGO_DICT, VP_LOGO_NAME,
@@ -450,6 +490,7 @@ static void start_all() {
 
 static void start_mod() {
     vp::padgate_install((vp::PadRead)g_head.pad_real);
+    vp::pads_install(g_head.pad_real, g_head.pad_handle);
     vp::ime_install();
     if (starts_mod(g_head.mode)) DllMain(nullptr, 1, nullptr);
 #ifdef VP_HAS_PORT

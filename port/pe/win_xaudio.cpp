@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 #include "win_sound.h"
 
@@ -100,7 +101,10 @@ void drop_done(Voice& v) {
     uint64_t tag;
     while (!v.told && sound_done(v.voice, &tag)) {}
 }
-template <class... A> void call(const Callback* c, int which, A... a) { reinterpret_cast<MsFn<void, const Callback*, A...>>(c->table[which])(c, a...); }
+template <class... A> void call(const Callback* c, int which, A... a) {
+    const Inside in(guard_at(reinterpret_cast<uint64_t>(c->table[which])), VP_DOES_SOUND);
+    reinterpret_cast<MsFn<void, const Callback*, A...>>(c->table[which])(c, a...);
+}
 void tell(Voice& v) {
     constexpr int kStreamEnd = 2, kBegin = 3, kEnd = 4;
     const Callback* const c = v.told;

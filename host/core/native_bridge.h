@@ -46,6 +46,7 @@ struct BridgeTurn {
 BridgeTurn bridge_turn();
 
 uint64_t bridge_busy();
+bool bridge_half_done();
 
 const char* bridge_error_name(BridgeError e);
 

@@ -36,6 +36,20 @@ void rules_needs(const char* const* folders, int count, void* who, RulesNeed tol
     mods_needs(&s, who, told);
     mods_free(&s);
 }
+_Static_assert(RULES_PATH == ANCHOR_PATH && RULES_NOWHERE == (int)ANCHOR_NONE && RULES_GAME == (int)ANCHOR_GAME && RULES_LOOSE == (int)ANCHOR_LOOSE && RULES_MANY == (int)ANCHOR_MANY, "modanchor.h");
+static const char* name_at(const void* who, int i) { return ((const char* const*)who)[i]; }
+int rules_anchor(const char* const* names, int count, char folder[RULES_PATH]) {
+    const struct Anchor a = anchor_find(names, count, name_at);
+    memcpy(folder, a.folder, sizeof a.folder);
+    return (int)a.is;
+}
+int rules_place(int is, const char* folder, const char* name, char* out, unsigned long room) {
+    struct Anchor a = {(enum AnchorIs)is, ""};
+    snprintf(a.folder, sizeof a.folder, "%s", folder);
+    return anchor_place(&a, name, out, room);
+}
+int rules_starts(const char* name) { return is_mod_file(name); }
+int rules_is_junk(const char* name) { return is_junk_name(name); }
 int rules_is_root(const char* name) { return is_root_name(name); }
 int rules_is_code(const char* name) { return is_dll_name(name); }
 int rules_is_model(const char* name) { return is_pack_part(name) || name_ends(name, ".pft"); }

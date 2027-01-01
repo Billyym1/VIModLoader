@@ -9,7 +9,7 @@ namespace ui {
 namespace {
 
 constexpr uint64_t kPage = 4096;
-constexpr size_t kObject = 0x100;
+constexpr size_t kObject = kOwnObject;
 constexpr size_t kBoxBehind = 0x10, kBoxNames = 0x20, kBoxCount = 0x28, kBoxTextures = 0x30, kBox = 0x80;
 constexpr size_t kView = 0x28, kViewAt = 0x60, kViewCard = 0x18;
 static_assert(kViewAt + kViewCard == kTexCard, "la misma ficha por los dos caminos");
@@ -122,6 +122,12 @@ bool own_tex_ready() {
     put(g_box, kBoxBehind, behind);
     __atomic_store_n(reinterpret_cast<uint64_t*>(box + kBoxBehind), mine, __ATOMIC_RELEASE);
     if (g_game.say) g_game.say("texturas propias: puestas");
+    return true;
+}
+
+bool own_tex_blank(uint8_t object[kOwnObject], uint32_t card[8]) {
+    if (!g_made) return false;
+    memcpy(object, g_objects[0], kObject), memcpy(card, g_cards[0], sizeof g_cards[0]);
     return true;
 }
 

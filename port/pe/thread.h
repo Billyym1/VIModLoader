@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -42,6 +43,9 @@ struct Thread {
     Nap nap;
     bool heavy;
     int locks;
+    int32_t priority, held;
+    bool ends;
+    uint32_t polls;
     ui::Costs cost;
     CostMark stroke;
     MsFn<uint32_t, void*> start;
@@ -61,7 +65,11 @@ Thread* thread_now();
 Thread* thread_game();
 bool thread_enter(Thread* t);
 bool thread_stack(uint64_t* low, uint64_t* high);
-Thread* thread_create(MsFn<uint32_t, void*> start, void* arg);
+Thread* thread_create(MsFn<uint32_t, void*> start, void* arg, bool held = false);
+void thread_polls();
+void threads_clear_slot(uint32_t slot);
+void fls_thread_ends(Thread* t);
+bool fiber_stack(uint64_t* low, uint64_t* high);
 
 constexpr uint32_t kSkipMost = 10 * 60 * 1000;
 uint32_t clock_ms();

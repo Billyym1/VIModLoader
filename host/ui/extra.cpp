@@ -11,6 +11,7 @@ namespace {
 
 constexpr uint32_t kSize = 0x50, kRectAt = 0xc, kRectSize = 16;
 constexpr int kNone = -1;
+constexpr uint32_t kGameMost = 400;
 
 struct Sprite { uint8_t b[kSize]; };
 struct Block {
@@ -21,6 +22,9 @@ struct Block {
 };
 struct Blocks { Block at[2]; };
 Outside<Blocks> g_blocks;
+struct Moved { Sprite at[kGameMost]; };
+Outside<Moved> g_moved;
+struct Listed { uint32_t block, from, to; Sprite first; } g_listed;
 ExtraGame g_game;
 
 using DrawOne = void (*)(const void* sprite, int32_t target, int32_t order);
@@ -94,8 +98,34 @@ void extra_end() {
 
 int extra_count() { return g_game.draw_one ? g_blocks->at[active()].count : 0; }
 
+void extra_listed(bool begin) {
+    if (!g_game.draw_one) return;
+    Listed& l = g_listed;
+    if (begin) l = {active(), *count_of(active()), 0, {}};
+    else if (l.block != active() || *count_of(l.block) <= l.from) l = {};
+    else l.to = *count_of(l.block), memcpy(&l.first, sprite_at(l.block, l.from), kSize);
+}
+
+void extra_on_top() {
+    if (!g_game.draw_one) return;
+    const uint32_t which = active(), count = *count_of(which);
+    Block& b = g_blocks->at[which];
+    Listed& l = g_listed;
+    const bool kept = b.mark != kNone;
+    const uint32_t from = kept ? static_cast<uint32_t>(b.mark) : l.from, to = kept ? from + 1 : l.to;
+    if (to <= from || to >= count || count > kGameMost) return;
+    if (!kept && (l.block != which || memcmp(&l.first, sprite_at(which, from), kSize))) return;
+    Sprite* const mine = g_moved->at;
+    const uint32_t n = to - from;
+    memcpy(mine, sprite_at(which, from), size_t{n} * kSize);
+    memmove(sprite_at(which, from), sprite_at(which, to), size_t{count - to} * kSize);
+    memcpy(sprite_at(which, count - n), mine, size_t{n} * kSize);
+    if (kept) b.mark = static_cast<int>(count - n);
+    else l.from = count - n, l.to = count;
+}
+
 void extra_reset() {
-    g_game = ExtraGame{};
+    g_game = ExtraGame{}, g_listed = {};
     memset(static_cast<void*>(&*g_blocks), 0, sizeof *g_blocks);
 }
 

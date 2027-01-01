@@ -1,8 +1,13 @@
 #include "../../host/core/items.h"
 #include "../../host/core/money.h"
+#include "../../host/core/shops.h"
 #include "../../host/core/spawn.h"
 #include "../../host/core/tuning.h"
+#include "../../host/core/who.h"
+#include "gone.h"
+#include "guard.h"
 #include "vicehook.h"
+#include "vise_core.h"
 
 namespace vp {
 namespace pe {
@@ -78,6 +83,7 @@ void wheel_script() {
 void every_frame() {
     static bool started;
     if (g_wheel_count && !started) started = host_start_script(&wheel_script);
+    shops_frame();
 }
 
 enum { kWallet, kStash, kChecking, kSavings };
@@ -155,12 +161,16 @@ int stat_clear(uint32_t weapon, const char* name) {
     return back > 0;
 }
 
+uint32_t mod_now() { return who() & 0xff; }
+int shop_add(uint32_t shop, uint32_t item, uint32_t category) { return tick_thread() && shops_add(mod_now(), shop, {item, category}); }
+int shop_remove(uint32_t shop, uint32_t item, uint32_t category) { return tick_thread() && shops_remove(mod_now(), shop, {item, category}); }
+int shop_items(uint32_t shop, ShopItem* out, int cap) { return tick_thread() ? shops_items(shop, out, cap) : -1; }
+
 int wardrobe(WorldRef, uint32_t*, int) { return -1; }
 uint32_t award_grant(uint32_t) { return 0; }
 int no_one(uint32_t) { return 0; }
 int no_two(uint32_t, uint32_t) { return 0; }
 int no_three(uint32_t, uint32_t, uint32_t) { return 0; }
-int shop_items(uint32_t, uint32_t*, int) { return -1; }
 int ammo(WorldRef, void*, int) { return -1; }
 int ammo_set(WorldRef, uint32_t, int, int) { return 0; }
 
@@ -168,7 +178,7 @@ const Row kRows[] = {
     VP_ROW_AS("giveWeapon", give_weapon), VP_ROW_AS("giveItem", give_item), VP_ROW_AS("itemCount", item_count), VP_ROW_AS("moneyGet", money_get),
     VP_ROW_AS("moneyAdd", money_add), VP_ROW_AS("addStoryCash", story_cash), VP_ROW_AS("wheelItemAdd", wheel_add), VP_ROW_AS("wheelItemRemove", wheel_remove), VP_ROW_AS("wheelItemHas", wheel_has),
     VP_ROW_AS("weaponStatGet", stat_get), VP_ROW_AS("weaponStatSet", stat_set), VP_ROW_AS("weaponStatClear", stat_clear),
-    VP_ROW_AS("wardrobeItems", wardrobe), VP_ROW_AS("itemAwardGrant", award_grant), VP_ROW_AS("shopItemAdd", no_three), VP_ROW_AS("shopItemRemove", no_three),
+    VP_ROW_AS("wardrobeItems", wardrobe), VP_ROW_AS("itemAwardGrant", award_grant), VP_ROW_AS("shopItemAdd", shop_add), VP_ROW_AS("shopItemRemove", shop_remove),
     VP_ROW_AS("shopItems", shop_items), VP_ROW_AS("itemInfoAdd", no_two), VP_ROW_AS("itemInfoRemove", no_one), VP_ROW_AS("itemInfoHas", no_one),
     VP_ROW_AS("awardAdd", no_three), VP_ROW_AS("awardRemove", no_one), VP_ROW_AS("awardHas", no_one), VP_ROW_AS("itemPriceAdd", no_two),
     VP_ROW_AS("itemPriceRemove", no_one), VP_ROW_AS("itemPriceHas", no_one), VP_ROW_AS("pedAmmo", ammo), VP_ROW_AS("pedAmmoSet", ammo_set),
@@ -176,8 +186,14 @@ const Row kRows[] = {
 bool can(const char* name) {
     for (const char* yes : {"giveWeapon", "giveItem", "itemCount", "moneyGet", "moneyAdd", "addStoryCash", "wheelItemAdd", "wheelItemRemove", "wheelItemHas", "weaponStatGet", "weaponStatSet", "weaponStatClear"})
         if (!strcmp(name, yes)) return true;
-    return false;
+    return !strncmp(name, "shopItem", 8) && shops_known();
 }
+}
+
+void shops_forget_mod(const Gone& g) {
+    const uint32_t mod = guard_at(g.base);
+    if (mod) shops_forget(mod);
+    vise_shop_forget(g);
 }
 
 const Family kItemsFamily = {table_of(kRows), &can, &every_frame};

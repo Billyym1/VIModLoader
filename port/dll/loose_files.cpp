@@ -6,6 +6,7 @@
 #include "hexword.h"
 #include "host_api.h"
 #include "loose.h"
+#include "loose_files.h"
 #include "loose_list.h"
 #include "vfs.h"
 
@@ -110,6 +111,11 @@ void tell_count() {
 
 }
 
+bool loose_item(int n, LooseItem* out) {
+    if (n < 0 || n >= g_work.kept || !g_work.list) return false;
+    const Pending& one = g_work.list[g_work.left + n];
+    return *out = {one.file.path, one.facts.added}, true;
+}
 uint32_t loose_before(uint32_t index) {
     for (int i = g_work.left; i < g_work.left + g_work.kept; i++)
         if (g_work.list[i].facts.index == index) return g_work.list[i].facts.before;

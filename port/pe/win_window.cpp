@@ -1,9 +1,11 @@
 #include "fine_bits.h"
 #include "../../host/ui/surface.h"
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 #include "page_tell.h"
 #include "win.h"
+#include "win_crt.h"
 #include "win_cursor.h"
 #include "win_gdi.h"
 
@@ -28,6 +30,7 @@ struct Window {
     Proc proc;
     uint32_t style, extra;
     bool up;
+    char title[kName];
 };
 struct Prop { const Window* window; wchar_t name[kName]; void* value; };
 struct Message { void* window; uint32_t what, pad; uint64_t w; int64_t l; uint32_t time; int32_t x, y; uint32_t extra; };
@@ -122,6 +125,10 @@ int64_t DefWindowProcW(void* h, uint32_t what, uint64_t, int64_t) {
     return what == kNcCreate;
 }
 
+void put_title(Window* w, const wchar_t* name) {
+    w->title[0] = 0;
+    if (reinterpret_cast<uint64_t>(name) >= 0x10000 && WideCharToMultiByte(CP_UTF8, 0, name, -1, w->title, sizeof w->title, nullptr, nullptr) <= 0) w->title[0] = 0;
+}
 int DestroyWindow(void* h);
 void* CreateWindowExW(uint32_t extra, const wchar_t* cls, const wchar_t* name, uint32_t style, int x, int y, int w, int h, void* parent, void* menu, void* module, void* param) {
     constexpr uint32_t kVisible = 0x10000000;
@@ -131,7 +138,8 @@ void* CreateWindowExW(uint32_t extra, const wchar_t* cls, const wchar_t* name, u
     if (!c) return set_error(kErrNoClass), nullptr;
     for (Window& n : g_windows) {
         if (n.used) continue;
-        n = Window{true, (style & kVisible) != 0, c, thread_now()->id, x == kDefault ? 0 : x, y == kDefault ? 0 : y, w == kDefault ? 0 : w, h == kDefault ? 0 : h, -1, 1.f, 0, c->proc, style, extra, false};
+        n = Window{true, (style & kVisible) != 0, c, thread_now()->id, x == kDefault ? 0 : x, y == kDefault ? 0 : y, w == kDefault ? 0 : w, h == kDefault ? 0 : h, -1, 1.f, 0, c->proc, style, extra, false, {}};
+        put_title(&n, name);
         const struct { void *param, *module, *menu, *parent; int h, w, y, x; uint32_t style; const wchar_t *name, *cls; uint32_t extra; } made = {param, module, menu, parent, h, w, y, x, style, name, cls, 0};
         if (c->proc && (!c->proc(&n, kNcCreate, 0, reinterpret_cast<int64_t>(&made)) || c->proc(&n, kCreate, 0, reinterpret_cast<int64_t>(&made)) == -1)) return DestroyWindow(&n), nullptr;
         static int told;
@@ -221,17 +229,21 @@ int GetClassNameW(void* h, wchar_t* out, int cap) {
     return n;
 }
 constexpr char kGameTitle[] = "Grand Theft Auto VI";
-const char* title_of(void* h) {
-    const Window* const w = need(h);
-    return w == &g_game ? kGameTitle : "";
-}
-int GetWindowTextLengthW(void* h) { return static_cast<int>(strlen(title_of(h))); }
+const char* title_of(const Window* w) { return w == &g_game ? kGameTitle : w ? w->title : ""; }
 template <class C> int window_text(void* h, C* out, int cap) {
     if (!out || cap <= 0) return 0;
-    const char* const title = title_of(h);
-    int n = 0;
-    for (; n < cap - 1 && title[n]; n++) out[n] = static_cast<C>(title[n]);
-    return out[n] = 0, n;
+    const char* const title = title_of(need(h));
+    const size_t n = recode(title, strlen(title), out, static_cast<size_t>(cap));
+    return static_cast<int>(n < static_cast<size_t>(cap) ? n : static_cast<size_t>(cap) - 1);
+}
+int GetWindowTextLengthW(void* h) {
+    const char* const title = title_of(need(h));
+    return static_cast<int>(recode(title, strlen(title), static_cast<wchar_t*>(nullptr), 0));
+}
+int SetWindowTextW(void* h, const wchar_t* text) {
+    Window* const w = need(h);
+    if (w && w != &g_game) put_title(w, text);
+    return w != nullptr;
 }
 uint32_t GetWindowThreadProcessId(void* h, uint32_t* process) {
     const Window* const w = need(h);
@@ -271,7 +283,10 @@ int64_t SetWindowLongPtrW(void* h, int what, int64_t v) {
 }
 int32_t GetWindowLongW(void* h, int what) { return static_cast<int32_t>(GetWindowLongPtrW(h, what)); }
 int32_t SetWindowLongW(void* h, int what, int32_t v) { return static_cast<int32_t>(SetWindowLongPtrW(h, what, v)); }
-int64_t CallWindowProcW(Proc proc, void* h, uint32_t what, uint64_t w, int64_t l) { return proc ? proc(h, what, w, l) : 0; }
+int64_t CallWindowProcW(Proc proc, void* h, uint32_t what, uint64_t w, int64_t l) {
+    const Inside in(guard_at(proc), VP_DOES_EVENT);
+    return proc ? proc(h, what, w, l) : 0;
+}
 
 Prop* prop_of(const Window* w, const wchar_t* name) {
     if (!w || reinterpret_cast<uint64_t>(name) < 0x10000) return nullptr;
@@ -380,7 +395,7 @@ int PostThreadMessageW(uint32_t thread, uint32_t what, uint64_t w, int64_t l) { 
 void PostQuitMessage(int code) { post(thread_now()->id, nullptr, kQuit, static_cast<uint64_t>(code), 0); }
 int64_t SendMessageW(void* h, uint32_t what, uint64_t w, int64_t l) {
     Window* const to = h == &g_game ? nullptr : need(h);
-    return to && to->proc ? to->proc(h, what, w, l) : 0;
+    return to ? CallWindowProcW(to->proc, h, what, w, l) : 0;
 }
 int PeekMessageW(Message* out, void* h, uint32_t least, uint32_t most, uint32_t flags) {
     const uint32_t me = thread_now()->id;
@@ -557,16 +572,37 @@ void mouse_register() {
 }
 
 void* FindWindowExW(void*, void* after, const wchar_t* cls, const wchar_t* title) {
-    bool past = !after;
-    const auto fits = [&](void* h) {
-        Window* const w = past ? find(h) : nullptr;
-        past = past || h == after;
-        return w && !title && (reinterpret_cast<uint64_t>(cls) < 0x10000 ? !cls : same(cls, w->cls ? w->cls->name : L"sgaWindow"));
+    char want[kName];
+    if (title && WideCharToMultiByte(CP_UTF8, 0, title, -1, want, sizeof want, nullptr, nullptr) <= 0) return set_error(kErrNone), nullptr;
+    const uint64_t number = reinterpret_cast<uint64_t>(cls);
+    const auto fits = [&](const Window* w) {
+        const bool kind = !cls || (number < 0x10000 ? w->cls && w->cls == class_of(cls) : same(cls, w->cls ? w->cls->name : L"sgaWindow"));
+        return kind && (!title || !strcmp(title_of(w), want));
     };
-    if (fits(&g_game)) return &g_game;
+    bool past = !after;
+    const auto next = [&](Window* at) {
+        const Window* const w = past ? find(at) : nullptr;
+        past = past || at == after;
+        return w && fits(w);
+    };
+    if (next(&g_game)) return &g_game;
     for (Window& w : g_windows)
-        if (fits(&w)) return &w;
+        if (next(&w)) return &w;
     return set_error(kErrNone), nullptr;
+}
+void* FindWindowW(const wchar_t* cls, const wchar_t* title) { return FindWindowExW(nullptr, nullptr, cls, title); }
+void* GetAncestor(void* h, uint32_t) { return find(h) ? h : nullptr; }
+int IsWindowUnicode(void* h) { return find(h) != nullptr; }
+int MapWindowPoints(void* from, void* to, int32_t* points, uint32_t count) {
+    const Window *const a = from ? find(from) : nullptr, *const b = to ? find(to) : nullptr;
+    const int dx = (a ? a->x : 0) - (b ? b->x : 0), dy = (a ? a->y : 0) - (b ? b->y : 0);
+    for (uint32_t i = 0; i < count; i++) points[2 * i] += dx, points[2 * i + 1] += dy;
+    return static_cast<int>((static_cast<uint32_t>(dx) & 0xffff) | static_cast<uint32_t>(dy) << 16);
+}
+uint32_t RegisterWindowMessageW(const wchar_t* name) {
+    uint32_t hash = 2166136261u;
+    for (; name && *name; name++) hash = (hash ^ static_cast<uint16_t>(*name >= 'A' && *name <= 'Z' ? *name + 32 : *name)) * 16777619u;
+    return 0xC000u | (hash & 0x3FFFu);
 }
 int GetWindowRgn(void*, void*) { return 0; }
 int SetWindowRgn(void* h, void* region, int) { return !region && need(h) != nullptr; }
@@ -608,7 +644,8 @@ const Row kRows[] = {
     VP_ROW(SetWindowsHookExW), VP_ROW(UnhookWindowsHookEx), VP_ROW(CallNextHookEx),
     VP_ROW(IsWindow), VP_ROW(IsWindowVisible), VP_ROW(IsIconic), VP_ROW(ShowWindow), VP_ROW(SetWindowPos), VP_ROW(GetClientRect), VP_ROW(GetWindowRect),
     VP_ROW(ClientToScreen), VP_ROW(ScreenToClient), VP_ROW(EnumWindows), VP_ROW(GetClassNameW), VP_ROW(GetWindowThreadProcessId), VP_ROW(GetForegroundWindow),
-    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(SetWindowLongW), VP_ROW(FindWindowExW),
+    VP_ROW(SetForegroundWindow), VP_ROW(GetWindowLongPtrW), VP_ROW(SetWindowLongPtrW), VP_ROW(CallWindowProcW), VP_ROW(GetWindowLongW), VP_ROW(SetWindowLongW), VP_ROW(FindWindowExW), VP_ROW(FindWindowW), VP_ROW(GetAncestor), VP_ROW(IsWindowUnicode), VP_ROW(MapWindowPoints),
+    VP_ROW(RegisterWindowMessageW), VP_ROW(SetWindowTextW), VP_ROW_AS("ShowWindowAsync", ShowWindow),
     VP_ROW(GetWindowRgn), VP_ROW(SetWindowRgn), VP_ROW(EqualRect), VP_ROW(GetMessageTime), VP_ROW(SetThreadDpiAwarenessContext), VP_ROW(GetGUIThreadInfo),
     VP_ROW(MonitorFromWindow), VP_ROW(GetMonitorInfoW),
     VP_ROW(GetPropW), VP_ROW(SetPropW), VP_ROW(RemovePropW), VP_ROW(SetLayeredWindowAttributes), VP_ROW(UpdateLayeredWindow), VP_ROW(UpdateLayeredWindowIndirect),

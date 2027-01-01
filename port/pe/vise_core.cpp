@@ -4,10 +4,13 @@
 #include <string.h>
 
 #include "host_api.h"
+#include "guard.h"
+#include "mod_input.h"
 #include "pc_code.h"
 #include "pcimage.h"
 #include "vise_gameui.h"
 #include "vise_log.h"
+#include "vise_menu.h"
 #include "vise_natives.h"
 #include "win.h"
 
@@ -17,7 +20,7 @@ const Table* vicehook_table();
 void* vicehook_row(const char* name) { return find_row(*vicehook_table(), name); }
 
 namespace {
-constexpr int kPlugins = 8, kSlots = 160;
+constexpr int kPlugins = kDllsMost, kSlots = 256;
 constexpr uint32_t kNativeReturns = 2;
 constexpr size_t kTabNameMost = 128;
 constexpr double kWaitMost = 60000;
@@ -41,6 +44,7 @@ struct Slot {
     bool started;
     char name[VISE_EVENT_MAX_NAME_BYTES + 1];
 };
+uint32_t mod_of(const Slot& s, Use use) { return s.use == use ? guard_at(reinterpret_cast<uint64_t>(s.fn)) : 0; }
 struct Queued {
     Queued* next;
     const Plugin* skip;
@@ -120,6 +124,8 @@ vise_status_t add(void* ctx, Use use, void* fn, void* user, vise_handle_t* out, 
         if (made) *made = &s;
         return VISE_OK;
     }
+    static bool told;
+    if (!told) told = true, logf("[vise] no caben mas avisos de los complementos: %d", kSlots);
     return VISE_ERR_OUT_OF_MEMORY;
 }
 Slot* find(const void* ctx, Use use, vise_handle_t h) {
@@ -247,7 +253,7 @@ void deliver(vise_str_view_t name, vise_str_view_t payload, const Plugin* skip) 
     }
     for (int i = 0; i < kSlots; i++) {
         const Slot& s = g_slots[i];
-        if (wants[i] && s.use == Use::Event && s.generation == generation[i] && alive(s.owner)) reinterpret_cast<vise_event_fn>(s.fn)(s.user, name, payload);
+        if (const Inside in(mod_of(s, Use::Event), VP_DOES_EVENT); wants[i] && s.use == Use::Event && s.generation == generation[i] && alive(s.owner)) reinterpret_cast<vise_event_fn>(s.fn)(s.user, name, payload);
     }
 }
 VISE_CALL vise_status_t emit_event(void* ctx, vise_str_view_t name, vise_str_view_t payload, uint32_t flags) {
@@ -285,6 +291,7 @@ void run_fiber() {
         g_fiber = &me;
         {
             const Turn_ turn;
+            const Inside in(mod_of(s, Use::Script), VP_DOES_SCRIPT);
             reinterpret_cast<vise_script_fn>(s.fn)(s.user);
         }
         g_fiber = nullptr;
@@ -351,7 +358,11 @@ void on_key(uint32_t vk, uint16_t, uint8_t, int, int alt, int was_down, int is_u
     const NoNatives off;
     const uint32_t mods = (alt ? VISE_KEY_MOD_ALT : 0u) | (was_down && !is_up ? VISE_KEY_MOD_REPEAT : 0u);
     for (Slot& s : g_slots)
-        if (s.use == Use::Key && s.owner->state == State::Running) reinterpret_cast<vise_key_fn>(s.fn)(s.user, vk, !is_up, mods);
+        if (s.use == Use::Key && s.owner->state == State::Running)
+            if (const uint32_t its = modkeys::told(modkeys::of_module(s.owner->name), vk, is_up)) {
+                const Inside in(mod_of(s, Use::Key), VP_DOES_KEY);
+                reinterpret_cast<vise_key_fn>(s.fn)(s.user, its, !is_up, mods);
+            }
 }
 template <class F> F luau_export(const char* name) {
     for (int i = 0; i < g_plugin_count; i++)
@@ -367,6 +378,7 @@ void ticks() {
         const double dt = s.last_ms ? (now - s.last_ms) / 1000.0 : 0.0;
         s.last_ms = now ? now : 1;
         const uint64_t from = real_us();
+        const Inside in(mod_of(s, Use::Tick), VP_DOES_SCRIPT);
         reinterpret_cast<vise_tick_fn>(s.fn)(s.user, dt);
         thread_worked(s.owner->name, real_us() - from);
     }
@@ -374,7 +386,7 @@ void ticks() {
 void hud(MsFn<vise_status_t, int> luau_ui) {
     const NoNatives off;
     for (Slot& s : g_slots)
-        if (s.use == Use::Hud && s.owner->state == State::Running) reinterpret_cast<vise_hud_fn>(s.fn)(s.user, vise_draw_begin());
+        if (const Inside in(mod_of(s, Use::Hud), VP_DOES_SCRIPT); s.use == Use::Hud && s.owner->state == State::Running) reinterpret_cast<vise_hud_fn>(s.fn)(s.user, vise_draw_begin());
     if (luau_ui) vise_draw_begin(), luau_ui(0);
 }
 
@@ -387,6 +399,7 @@ bool init(Plugin& p) {
     vise_plugin_info_v1 info{};
     info.size = sizeof info;
     logf("[vise] %s: arranca", p.name);
+    const Inside in(guard_at(entry), VP_DOES_START);
     const vise_status_t s = entry(&p.host, &info);
     if (s != VISE_OK) return logf("[vise] %s no arranca: %s", p.name, vise_status_name(s)), false;
     logf("[vise] %s en marcha: %.*s %.*s", p.name, static_cast<int>(info.name.data ? info.name.len : 0), info.name.data ? info.name.data : "",
@@ -414,6 +427,7 @@ void run() {
     if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_ui_bridge")) bridge(vise_luau_bridge());
     if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_anim_pose_bridge")) bridge(vise_pose_table());
     if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_gameui_bridge")) bridge(vise_gameui_table());
+    if (const auto bridge = luau_export<MsFn<vise_status_t, const void*>>("vise_luau_set_shop_bridge")) bridge(vise_shop_table());
     if (const auto watch = luau_export<MsFn<vise_status_t, vise_str_view_t>>("vise_luau_watch_directory")) {
         static constexpr char kScripts[] = "C:\\VicePort\\scripts";
         const vise_status_t s = watch({kScripts, sizeof kScripts - 1});
@@ -423,8 +437,11 @@ void run() {
     for (;; thread_yield(0), g_frames++) {
         vise_log_frame();
         vise_gameui_frame();
+        vise_menu_frame();
         deliver_queued();
         ticks();
+        vise_cars_frame();
+        vise_air_frame();
         hud(luau_ui);
     }
 }
@@ -446,13 +463,8 @@ int core_no_reload(const char*) { return 0; }
 uint32_t core_no_reloadable() { return 0; }
 int core_pad_fallback() { return 0; }
 int core_no_startup() { return 0; }
-int core_gameui(void* out, uint32_t size) {
-    const ViseGameUi* const t = vise_gameui_table();
-    if (!out || size < sizeof t->size) return 0;
-    const uint32_t given = size < t->size ? size : t->size;
-    memcpy(out, t, given), memcpy(out, &given, sizeof given);
-    return 1;
-}
+int core_gameui(void* out, uint32_t room) { return vise_give_table(out, room, vise_gameui_table(), vise_gameui_table()->size); }
+int core_ui_bridge(void* out, uint32_t room) { return vise_give_table(out, room, vise_luau_bridge(), sizeof(vise_luau_ui_bridge_v1)); }
 int core_no_table(void*, uint32_t) { return 0; }
 const Row kCoreRows[] = {
     VP_ROW_AS("vise_core_bootstrap", core_already), VP_ROW_AS("vise_core_bootstrap_utf8", core_already), VP_ROW_AS("vise_core_shutdown", core_nothing),
@@ -461,14 +473,21 @@ const Row kCoreRows[] = {
     VP_ROW_AS("vise_core_set_input_capture", core_nothing), VP_ROW_AS("vise_core_set_game_image", core_nothing), VP_ROW_AS("vise_core_notify_phase2_v1", core_no_startup),
     VP_ROW_AS("vise_core_get_native_tracer_bridge", core_no_table),
     VP_ROW_AS("vise_core_get_reloadable_plugin_count", core_no_reloadable), VP_ROW_AS("vise_core_get_gameui_api", core_gameui),
-    VP_ROW_AS("vise_core_get_ui_bridge", core_no_table), VP_ROW_AS("vise_core_get_weapon_tuning_api_v1", core_no_table),
-    VP_ROW_AS("vise_core_get_vehicle_durability_api_v1", core_no_table), VP_ROW_AS("vise_core_get_timecycle_api_v1", core_no_table),
+    VP_ROW_AS("vise_core_get_ui_bridge", core_ui_bridge), VP_ROW_AS("vise_core_get_weapon_tuning_api_v1", vise_weapon_table),
+    VP_ROW_AS("vise_core_get_vehicle_durability_api_v1", vise_cars_table), VP_ROW_AS("vise_core_get_timecycle_api_v1", vise_air_table),
     VP_ROW_AS("vise_core_get_story_script_api_v1", core_no_table), VP_ROW_AS("vise_core_get_modshop_api_v1", core_no_table),
 };
 const Table kCoreTable = table_of(kCoreRows);
 }
 
+const void* vise_key_teller() { return reinterpret_cast<const void*>(&Ms<&on_key>::call); }
 const Table* vise_core_table() { return &kCoreTable; }
+int vise_give_table(void* out, uint32_t room, const void* table, uint32_t size) {
+    if (!out || room < sizeof size) return 0;
+    const uint32_t given = room < size ? room : size;
+    memcpy(out, table, given), memcpy(out, &given, sizeof given);
+    return 1;
+}
 
 void vise_add(const Image* image, const char* name) {
     if (g_plugin_count < kPlugins) g_plugins[g_plugin_count++] = {{}, image, name, State::Starting};

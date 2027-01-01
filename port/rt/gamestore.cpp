@@ -220,6 +220,16 @@ int64_t gamestore_read(int file, uint64_t at, void* out, size_t n) {
     }
     return static_cast<int64_t>(n);
 }
+int64_t gamestore_place(uint64_t at) {
+    const View& v = g_view;
+    if (v.file < 0 || at < v.body || at >= v.size) return -1;
+    const uint32_t low = photos_upto(at, &place_of);
+    const uint64_t start = low ? place_of(low - 1) : 0;
+    if (low && at < start + kPhoto + kGrows) return at == start ? static_cast<int64_t>(uint64_t{v.photos[low - 1]} * kPage) : -1;
+    const uint64_t there = at - v.body - uint64_t{low} * kGrows;
+    return there % kPage ? -1 : static_cast<int64_t>(there);
+}
+uint64_t gamestore_body(uint64_t* index) { return *index = g_view.index_from, g_view.from; }
 void gamestore_reset() { free(g_view.head), free(g_view.photos), g_view = View{}, g_tried = -1, g_building = false; }
 
 }

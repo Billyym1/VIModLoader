@@ -40,6 +40,8 @@ uint32_t g_typed_at;
 bool g_blocked;
 bool g_panel_long, g_panel_was;
 
+const KeyRoutes* g_routes;
+int g_telling = -1;
 bool g_polled;
 uint16_t g_down;
 uint16_t g_pressed[2];
@@ -47,8 +49,10 @@ void tell_pc_key(int i, bool up) {
     const uint16_t bit = static_cast<uint16_t>(1u << i);
     g_down = static_cast<uint16_t>(up ? g_down & ~bit : g_down | bit);
     if (!up) g_pressed[0] |= bit, g_pressed[1] |= bit;
+    g_telling = i;
     if (g_handler) g_handler(pckey(i).vk, 1, 0, 0, 0, up, up);
     if (g_handler && keyask_extra(i)) g_handler(keyask_extra(i), 1, 0, 0, 0, up, up);
+    g_telling = -1;
 }
 void new_keys() {
     keyask_listened(g_handler != nullptr);
@@ -74,9 +78,11 @@ void pc_keys(bool muted, bool mouse) {
     uint16_t down = 0, up = 0;
     if (muted || tick_after_stall()) {
         up = pckeys_forget(now);
+        if (g_routes) g_routes->lost(pckeys_map(), g_handler);
     } else {
         const PcKeysFrame f = pckeys_frame(now, tick_ms());
         down = f.down, up = f.up;
+        if (g_routes) g_routes->buttons(f.slots_up, f.slots_down, f.map, g_handler);
         padgate_hide(f.hide);
         pad_take(f.take);
         if (f.panel && !mouse && (now & kPadPanel) && keys_mod_has_keyboard()) g_panel_long = true;
@@ -138,6 +144,9 @@ void write_frame(uint32_t fresh, bool menu) {
 
 void keys_set_mouse(bool (*wanted)(), void (*moved)(const HostMouse&)) { g_mouse_wanted = wanted, g_mouse_moved = moved; }
 void keys_set_touch(const volatile uint8_t* touch) { g_touch = touch; }
+void keys_set_routes(const KeyRoutes* routes) { g_routes = routes; }
+int keys_telling() { return g_telling; }
+void keys_polled() { g_polled = true; }
 void keys_set_handler(KeyHandler h) { g_handler = h; }
 void keys_set_muted(bool (*muted)()) { g_muted = muted; }
 void keys_note_blocked() { g_blocked = true, g_blocked_at = tick_ms(); }
@@ -172,7 +181,9 @@ void keys_frame() {
     new_keys();
     const bool muted = (g_muted && g_muted()) || g_writing;
     const bool mouse = g_mouse_wanted && !muted && g_mouse_wanted();
+    if (g_routes) g_routes->held(muted ? 0 : (pad_raw() & ~kPadPanel) | (padgate_hidden() & kPadPanel), g_handler);
     pc_keys(muted, mouse && touchmouse_awake());
+    if (g_routes) g_routes->frame(tick_ms());
     if (g_mouse_wanted) mouse_frame(mouse);
     const uint32_t now = pad_physical(), fresh = now & ~g_before;
     g_before = now;

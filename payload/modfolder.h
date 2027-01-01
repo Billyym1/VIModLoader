@@ -21,7 +21,7 @@
 #define DLL_PAGE 0x1000u
 
 enum { MOD_KEEP, MOD_DISK, MOD_BIG_DLL, MOD_OUT };
-struct ModFile { char *name, *path; uint64_t size, time; int order, where, asks, game; struct DiskView view; int loose, ours; DiskMake made; };
+struct ModFile { char *name, *path; uint64_t size, time; int order, where, asks, game; struct DiskView view; int loose, ours; DiskMake made; uint32_t room; int needed; };
 struct ModSet {
     struct ModFile* list;
     int count, room_count;
@@ -34,6 +34,12 @@ struct ModSet {
     struct ModPicture { char* name; char* path; int w, h; }* pictures;
     int picture_count;
     int loose;
+    char unsure[256];
+    int long_names;
+    void (*fit)(struct ModSet*);
+    uint64_t room_block, room_apart;
+    int left;
+    char left_text[640];
 };
 
 static void mod_forget(struct ModFile* f) { free(f->name), free(f->path), view_free(&f->view); }
@@ -96,8 +102,8 @@ static void mods_note(struct ModSet* s, const char* path, const char* name, cons
         s->list = more, s->room_count = room;
     }
     struct ModFile* const f = &s->list[s->count];
-    *f = (struct ModFile){strdup(name), strdup(path), (uint64_t)st->st_size, windows_time(st), s->count, MOD_KEEP, 0, 0, {0}, 0, 0, 0};
-    if (strlen(name) >= MOD_NAME || !f->name || !f->path) { printf("mods: %s se queda fuera\n", name); s->skipped++, free(f->name), free(f->path); return; }
+    *f = (struct ModFile){strdup(name), strdup(path), (uint64_t)st->st_size, windows_time(st), s->count, MOD_KEEP, 0, 0, {0}, 0, 0, 0, 0, 0};
+    if (strlen(name) >= (s->long_names ? MOD_NAME * 2 : MOD_NAME) || !f->name || !f->path) { printf("mods: %s se queda fuera\n", name); s->skipped++, free(f->name), free(f->path); return; }
     s->count++;
 }
 
@@ -160,6 +166,13 @@ static void mods_walk(struct ModSet* s, const char* path, const char* as, int de
     free(names);
 }
 
+static int is_junk_name(const char* name) {
+    const char* const slash = strrchr(name, '/');
+    const char* const base = slash ? slash + 1 : name;
+    return *base == '.' || strstr(name, "/.") || !strncmp(name, "__MACOSX/", 9) || !strcasecmp(base, "thumbs.db") || !strcasecmp(base, "desktop.ini");
+}
+#include "modanchor.h"
+
 static int is_script_of(const char* scripts, const char* name) {
     char inner[700];
     struct stat st;
@@ -185,6 +198,39 @@ static int is_mod_folder(const char* path) {
     return found;
 }
 
+static int is_data_folder(const char* name, char* const* names, int n) {
+    for (int i = 0; i < n; i++) if (is_dll_name(names[i]) && is_data_of(name, strlen(name), names[i])) return 1;
+    return 0;
+}
+struct FolderSeen { const struct ModSet* s; int from; size_t skip; };
+static const char* seen_name(const void* who, int i) {
+    const struct FolderSeen* const w = who;
+    return w->s->list[w->from + i].name + w->skip;
+}
+static void mods_folder(struct ModSet* s, const char* path, const char* folder) {
+    char as[MOD_NAME * 2 + 8], name[ANCHOR_PATH];
+    const int before = s->count;
+    int kept = before;
+    snprintf(as, sizeof as, "mods/%s/", folder);
+    s->long_names = 1, mods_walk(s, path, as, 1), s->long_names = 0;
+    const struct FolderSeen seen = {s, before, strlen(as)};
+    const struct Anchor a = anchor_find(&seen, s->count - before, seen_name);
+    if (a.is == ANCHOR_MANY) {
+        const size_t used = strlen(s->unsure);
+        printf("mods: %s trae mas de un mod, o dos versiones: no elijo ninguno\n", folder);
+        snprintf(s->unsure + used, sizeof s->unsure - used, "%s%s", used ? ", " : "", folder);
+    }
+    if (a.is == ANCHOR_GAME || a.is == ANCHOR_LOOSE) printf("mods: %s: el mod esta en %s/%s\n", folder, folder, a.folder);
+    for (int i = before; i < s->count; i++) {
+        struct ModFile f = s->list[i];
+        char* const better = (a.is == ANCHOR_GAME || a.is == ANCHOR_LOOSE) && anchor_place(&a, f.name + seen.skip, name, sizeof name) ? strdup(name) : 0;
+        if (better) free(f.name), f.name = better;
+        if (strlen(f.name) < MOD_NAME) { s->list[kept++] = f; continue; }
+        printf("mods: %s se queda fuera\n", f.name), s->skipped++, mod_forget(&f);
+    }
+    s->count = kept;
+}
+
 static void mods_add(struct ModSet* s, const char* folder) {
     int n = 0;
     char** const names = folder_names(folder, &n);
@@ -194,6 +240,7 @@ static void mods_add(struct ModSet* s, const char* folder) {
         snprintf(path, sizeof path, "%s/%s", folder, names[i]);
         if (stat(path, &st)) { s->skipped++; continue; }
         if (S_ISDIR(st.st_mode) && !is_root_name(names[i]) && is_mod_folder(path)) { mods_walk(s, path, "", 1); continue; }
+        if (S_ISDIR(st.st_mode) && !is_root_name(root_as(names[i])) && !is_data_folder(names[i], names, n)) { mods_folder(s, path, names[i]); continue; }
         if (S_ISDIR(st.st_mode)) {
             const char* const as = root_as(names[i]);
             snprintf(name, sizeof name, "%s%s/", is_root_name(as) ? "" : "mods/", as);
@@ -228,7 +275,11 @@ static void mods_dll(struct ModSet* s, struct ModFile* f) {
     const uint32_t room = n > 0 ? dll_size(head, (size_t)n) : 0;
     if (!room) { printf("mods: %s no es un mod de Windows de 64 bits\n", f->name); f->where = MOD_OUT, s->skipped++; return; }
     f->where = room > VP_DLL_APART ? MOD_BIG_DLL : MOD_KEEP;
-    if (f->where == MOD_KEEP) s->dll_room += room;
+    f->room = room;
+}
+static void mods_count(struct ModSet* s, const struct ModFile* f) {
+    if (f->where == MOD_OUT) return;
+    if (f->where == MOD_KEEP) s->dll_room += f->room;
     s->mods++;
     const size_t used = strlen(s->names);
     snprintf(s->names + used, sizeof s->names - used, "%s%s", used ? ", " : "", strrchr(f->name, '/') + 1);
@@ -238,9 +289,11 @@ static void mods_choose(struct ModSet* s) {
     struct ModFile** const line = malloc(sizeof *line * (size_t)(s->count + 1));
     uint64_t bytes = 0;
     int n = 0, kept = 0;
+    for (int i = 0; i < s->count; i++) if (is_mod_file(s->list[i].name)) mods_dll(s, &s->list[i]);
+    if (s->fit) s->fit(s);
     for (int i = 0; i < s->count; i++) {
         struct ModFile* const f = &s->list[i];
-        if (is_mod_file(f->name)) mods_dll(s, f);
+        if (is_mod_file(f->name)) mods_count(s, f);
         else if (f->view.front || f->made || f->loose || is_picture(f->name) || f->size > VP_KEEP_FILE || !line) f->where = MOD_DISK;
         else line[n++] = f;
         if (is_mod_file(f->name) && f->where == MOD_KEEP) bytes += f->size, kept++;

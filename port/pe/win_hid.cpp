@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "host_api.h"
+#include "mod_input.h"
 #include "thread.h"
 
 namespace vp {
@@ -22,7 +23,7 @@ struct Attributes { uint32_t size; uint16_t vendor, product, version; };
 struct Caps { uint16_t usage, page, input, output, feature, rest[27]; };
 static_assert(sizeof(Face) == 32 && sizeof(Device) == 32 && sizeof(Caps) == 64, "como en Windows");
 
-struct Pad : Object { uint8_t turn; uint32_t read_at, opened_at; bool read, used; };
+struct Pad : Object { uint8_t turn; uint32_t read_at, opened_at; bool read, used; modkeys::Owner* owner; };
 Pad* pad_of(void* h) { return handle_as<Pad>(h, Kind::Gamepad); }
 
 struct XPad { uint32_t packet; uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; };
@@ -31,7 +32,7 @@ uint8_t hat(uint16_t b) {
     static constexpr uint8_t kWay[16] = {8, 0, 4, 8, 6, 7, 5, 6, 2, 1, 3, 2, 8, 0, 4, 8};
     return kWay[b & 15];
 }
-void fill(uint8_t* r, uint8_t turn) {
+void fill(uint8_t* r, uint8_t turn, const modkeys::Owner* owner) {
     static const auto state = reinterpret_cast<MsFn<uint32_t, uint32_t, XPad*>>(find_windows("XInputGetState"));
     struct Bit { uint16_t from; uint8_t at, to; };
     static constexpr Bit kBits[] = {{0x4000, 8, 0x10}, {0x1000, 8, 0x20}, {0x2000, 8, 0x40}, {0x8000, 8, 0x80}, {0x0100, 9, 0x01}, {0x0200, 9, 0x02},
@@ -39,6 +40,7 @@ void fill(uint8_t* r, uint8_t turn) {
     constexpr uint8_t kPulled = 30, kNoFinger = 0x80;
     XPad p{};
     state(0, &p);
+    modkeys::pad_state(owner, &p.buttons);
     r[0] = 1, r[1] = stick(p.lx), r[2] = static_cast<uint8_t>(255 - stick(p.ly)), r[3] = stick(p.rx), r[4] = static_cast<uint8_t>(255 - stick(p.ry));
     r[5] = p.lt, r[6] = p.rt, r[7] = turn, r[8] = hat(p.buttons);
     for (const Bit& b : kBits) if (p.buttons & b.from) r[b.at] = static_cast<uint8_t>(r[b.at] | b.to);
@@ -115,9 +117,9 @@ bool hid_is_path(const wchar_t* path) {
     }
     return false;
 }
-void* hid_open() {
+void* hid_open(const void* from) {
     Pad* const p = make_object<Pad>(Kind::Gamepad);
-    if (p) p->opened_at = clock_ms(), host_pad_read();
+    if (p) p->opened_at = clock_ms(), p->owner = mod_asking(from), host_pad_read();
     return p ? (set_error(kErrNone), handle_of(p)) : (set_error(kErrAccess), reinterpret_cast<void*>(kBadHandle));
 }
 bool hid_read(void* h, void* out, uint32_t n, uint64_t* got) {
@@ -128,7 +130,7 @@ bool hid_read(void* h, void* out, uint32_t n, uint64_t* got) {
         if (!(p = pad_of(h))) return false;
     }
     uint8_t report[kReport] = {};
-    fill(report, p->turn++);
+    fill(report, p->turn++, p->owner);
     show_up(p, report);
     p->read = true, p->read_at = clock_ms();
     *got = n < kReport ? n : kReport;

@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include "host_api.h"
 #include "vfs.h"
 #include "win.h"
@@ -120,6 +121,57 @@ SystemTime now() {
     return t;
 }
 void GetSystemTime(SystemTime* out) { *out = now(); }
+int FileTimeToSystemTime(const uint64_t* in, SystemTime* out) {
+    constexpr uint64_t kMs = 10000, kDay = 86400000;
+    if (!in || !out || *in >> 63) return answer(false, kErrBadParameter);
+    const uint64_t ms = *in / kMs, days = ms / kDay, since = days + 584694, era = since / 146097;
+    const uint32_t left = static_cast<uint32_t>(ms % kDay), of_era = static_cast<uint32_t>(since % 146097), year = (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365;
+    const uint32_t of_year = of_era - (365 * year + year / 4 - year / 100), m = (5 * of_year + 2) / 153, month = m < 10 ? m + 3 : m - 9;
+    const auto s = [](uint64_t v) { return static_cast<uint16_t>(v); };
+    return *out = {s(year + era * 400 + (month <= 2)), s(month), s((days + 1) % 7), s(of_year - (153 * m + 2) / 5 + 1), s(left / 3600000), s(left / 60000 % 60), s(left / 1000 % 60), s(left % 1000)}, 1;
+}
+
+struct TimeZone { int32_t bias; wchar_t name[32]; SystemTime standard; int32_t standard_bias; wchar_t summer_name[32]; SystemTime summer; int32_t summer_bias; wchar_t key[128]; uint8_t fixed; };
+static_assert(offsetof(TimeZone, key) == 172 && sizeof(TimeZone) == 432, "DYNAMIC_TIME_ZONE_INFORMATION");
+const TimeZone kHere = {0, L"UTC", {}, 0, L"UTC", {}, 0, L"UTC", 0};
+constexpr uint64_t kMinute = 600000000;
+uint64_t turn_of(const SystemTime& rule, uint16_t year) {
+    SystemTime t = rule;
+    uint64_t at = 0;
+    if (rule.year) return SystemTimeToFileTime(&t, &at), at;
+    const int64_t first = days_of(year, rule.month, 1), next = rule.month == 12 ? days_of(year + 1, 1, 1) : days_of(year, rule.month + 1u, 1);
+    int64_t day = first + (rule.week_day - (first + 1) % 7 + 7) % 7 + (rule.day - 1) * 7;
+    while (day >= next) day -= 7;
+    return static_cast<uint64_t>(day * 1440 + rule.hour * 60 + rule.minute) * kMinute;
+}
+uint64_t shifted(uint64_t t, int64_t minutes) { return static_cast<uint64_t>(static_cast<int64_t>(t) + minutes * static_cast<int64_t>(kMinute)); }
+int32_t bias_at(const TimeZone& z, uint64_t t, uint16_t year, bool utc) {
+    if (!z.standard.month || !z.summer.month) return z.bias;
+    const uint64_t on = shifted(turn_of(z.summer, year), utc ? z.bias + z.standard_bias : 0), off = shifted(turn_of(z.standard, year), utc ? z.bias + z.summer_bias : 0);
+    const bool summer = on < off ? t >= on && t < off : t >= on || t < off;
+    return z.bias + (summer ? z.summer_bias : z.standard_bias);
+}
+template <bool kUtc> int through_zone(const TimeZone* zone, const SystemTime* in, SystemTime* out) {
+    uint64_t t;
+    if (!SystemTimeToFileTime(in, &t)) return 0;
+    const int32_t bias = bias_at(zone ? *zone : kHere, t, in->year, kUtc);
+    t = shifted(t, kUtc ? -bias : bias);
+    return FileTimeToSystemTime(&t, out);
+}
+int same_time(const uint64_t* in, uint64_t* out) { return *out = *in, 1; }
+uint32_t GetTimeZoneInformation(void* out) { return memcpy(out, &kHere, offsetof(TimeZone, key)), 0; }
+uint32_t no_more_zones() { return 259; }
+int not_ours_to_set() { return answer(false, 1314); }
+int FileTimeToDosDateTime(const uint64_t* in, uint16_t* date, uint16_t* time) {
+    SystemTime t;
+    if (!FileTimeToSystemTime(in, &t) || t.year < 1980 || t.year > 2107) return answer(false, kErrBadParameter);
+    *date = static_cast<uint16_t>((t.year - 1980) << 9 | t.month << 5 | t.day), *time = static_cast<uint16_t>(t.hour << 11 | t.minute << 5 | t.second / 2);
+    return 1;
+}
+int DosDateTimeToFileTime(uint16_t date, uint16_t time, uint64_t* out) {
+    const SystemTime t = {static_cast<uint16_t>(1980 + (date >> 9)), static_cast<uint16_t>(date >> 5 & 15), 0, static_cast<uint16_t>(date & 31), static_cast<uint16_t>(time >> 11), static_cast<uint16_t>(time >> 5 & 63), static_cast<uint16_t>((time & 31) * 2), 0};
+    return SystemTimeToFileTime(&t, out);
+}
 
 int format_time(const SystemTime* given, const wchar_t* pattern, const char* usual, wchar_t* out, int cap) {
     static const char* const kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
@@ -168,8 +220,12 @@ int GetTimeFormatEx(const wchar_t*, uint32_t how, const SystemTime* t, const wch
 const Row kRows[] = {
     VP_ROW(CompareStringW), VP_ROW(CompareStringEx), VP_ROW(lstrcmpiW), VP_ROW(GetLocaleInfoW), VP_ROW(GetLocaleInfoEx), VP_ROW(GetLocaleInfoA),
     VP_ROW(GetUserDefaultLocaleName), VP_ROW(LCIDToLocaleName), VP_ROW(LocaleNameToLCID), VP_ROW(IsValidLocaleName),
-    VP_ROW_AS("GetUserDefaultUILanguage", language), VP_ROW_AS("GetUserDefaultLangID", language), VP_ROW_AS("GetSystemDefaultLCID", language),
+    VP_ROW_AS("GetUserDefaultUILanguage", language), VP_ROW_AS("GetUserDefaultLangID", language), VP_ROW_AS("GetThreadUILanguage", language), VP_ROW_AS("SetThreadUILanguage", language), VP_ROW_AS("GetSystemDefaultLCID", language),
     VP_ROW(EnumSystemLocalesW), VP_ROW(EnumSystemLocalesEx), VP_ROW(SystemTimeToFileTime), VP_ROW(GetSystemTime),
+    VP_ROW(FileTimeToSystemTime), VP_ROW_AS("SystemTimeToTzSpecificLocalTime", through_zone<true>), VP_ROW_AS("SystemTimeToTzSpecificLocalTimeEx", through_zone<true>), VP_ROW_AS("TzSpecificLocalTimeToSystemTime", through_zone<false>),
+    VP_ROW_AS("TzSpecificLocalTimeToSystemTimeEx", through_zone<false>), VP_ROW_AS("FileTimeToLocalFileTime", same_time), VP_ROW_AS("LocalFileTimeToFileTime", same_time), VP_ROW(GetTimeZoneInformation),
+    VP_ROW_AS("EnumDynamicTimeZoneInformation", no_more_zones), VP_ROW_AS("SetTimeZoneInformation", not_ours_to_set),
+    VP_ROW(FileTimeToDosDateTime), VP_ROW(DosDateTimeToFileTime),
     VP_ROW(GetDateFormatW), VP_ROW(GetTimeFormatW), VP_ROW(GetDateFormatEx), VP_ROW(GetTimeFormatEx),
 };
 const Table kTable = table_of(kRows);

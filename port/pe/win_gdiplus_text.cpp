@@ -12,6 +12,13 @@ extern "C" const uint8_t vp_letters_400[], vp_letters_600[], vp_letters_700[], v
 namespace vp {
 namespace pe {
 namespace gdip {
+void letters_ready() {
+    static bool done;
+    if (done) return;
+    done = true;
+    web::font_add(400, vp_letters_400), web::font_add(600, vp_letters_600), web::font_add(700, vp_letters_700);
+    web::font_add(600, vp_letters_narrow, web::Cut::Narrow), web::font_add(400, vp_letters_poster, web::Cut::Poster);
+}
 namespace {
 
 constexpr float kMargin = 1.f / 6;
@@ -20,13 +27,6 @@ struct Family : Thing { uint16_t weight; bool mono; web::Cut cut; };
 struct Font : Thing { web::Style style; };
 struct Format : Thing { int align = 0, line_align = 0, flags = 0, trimming = 1; };
 
-void letters_ready() {
-    static bool done;
-    if (done) return;
-    done = true;
-    web::font_add(400, vp_letters_400), web::font_add(600, vp_letters_600), web::font_add(700, vp_letters_700);
-    web::font_add(600, vp_letters_narrow, web::Cut::Narrow), web::font_add(400, vp_letters_poster, web::Cut::Poster);
-}
 bool has(const wchar_t* name, const char* what) {
     for (; *name; name++) {
         int i = 0;

@@ -1,345 +1,451 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include <stdlib.h>
 
-#include "host_api.h"
+#include <type_traits>
+
 #include "win_crt.h"
 
 namespace vp {
 namespace pe {
 namespace {
 
-using Head = CrtHead;
-void* take(uint64_t n, uint64_t align) {
-    if (align < 16) align = 16;
-    if (n > ~0ull - align - sizeof(Head)) return nullptr;
-    uint8_t* const raw = static_cast<uint8_t*>(malloc(n + align + sizeof(Head)));
-    if (!raw) return nullptr;
-    const uint64_t at = (reinterpret_cast<uint64_t>(raw) + sizeof(Head) + align - 1) & ~(align - 1);
-    reinterpret_cast<Head*>(at)[-1] = {n, raw};
-    return reinterpret_cast<void*>(at);
-}
-void* c_malloc(uint64_t n) { return take(n, 16); }
-void c_free(void* p) { if (p) free(static_cast<Head*>(p)[-1].raw); }
-void* c_calloc(uint64_t n, uint64_t each) {
-    if (each && n > ~0ull / each) return nullptr;
-    void* const p = take(n * each, 16);
-    return p ? memset(p, 0, n * each) : nullptr;
-}
-void* c_realloc(void* old, uint64_t n) {
-    if (!old) return c_malloc(n);
-    if (!n) return c_free(old), nullptr;
-    void* const p = c_malloc(n);
-    if (!p) return nullptr;
-    const uint64_t had = static_cast<Head*>(old)[-1].size;
-    memcpy(p, old, had < n ? had : n);
-    c_free(old);
-    return p;
-}
-void* c_aligned(uint64_t n, uint64_t align) { return align & (align - 1) ? nullptr : take(n, align); }
+template <class C> uint32_t unit(C c) { return sizeof(C) == 1 ? static_cast<uint8_t>(c) : static_cast<uint16_t>(c); }
 
-const void* c_memchr(const void* p, int c, uint64_t n) { return memchr(p, c, n); }
-const char* c_strstr(const char* a, const char* b) { return strstr(a, b); }
-const char* c_strchr(const char* a, int c) { return strchr(a, c); }
-const char* c_strrchr(const char* a, int c) { return strrchr(a, c); }
-uint64_t c_wcslen(const wchar_t* s) { uint64_t n = 0; while (s[n]) n++; return n; }
-wchar_t low(wchar_t c) { return c >= 'A' && c <= 'Z' ? static_cast<wchar_t>(c + 32) : c; }
-int c_wcsnicmp(const wchar_t* a, const wchar_t* b, uint64_t n) {
-    for (; n; n--, a++, b++) {
-        if (low(*a) != low(*b)) return static_cast<uint16_t>(low(*a)) - static_cast<uint16_t>(low(*b));
-        if (!*a) return 0;
+enum class Size { Plain, Char, Short, Long, LongLong, Wide, Double };
+template <class C> Size read_size(const C*& f) {
+    switch (*f) {
+    case 'h': return *++f == 'h' ? f++, Size::Char : Size::Short;
+    case 'l': return *++f == 'l' ? f++, Size::LongLong : Size::Long;
+    case 'L': return f++, Size::Double;
+    case 'w': return f++, Size::Wide;
+    case 'j': case 'z': case 't': return f++, Size::LongLong;
+    case 'I':
+        if (f[1] == '6' && f[2] == '4') return f += 3, Size::LongLong;
+        if (f[1] == '3' && f[2] == '2') return f += 3, Size::Plain;
+        return f++, Size::LongLong;
+    default: return Size::Plain;
     }
-    return 0;
 }
-int c_wcsicmp(const wchar_t* a, const wchar_t* b) { return c_wcsnicmp(a, b, ~0ull); }
-bool space(char c) { return c == ' ' || (c >= 9 && c <= 13); }
-int digit_of(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10 : 99; }
-uint64_t read_integer(const char* s, const char* limit, uint32_t base, const char** end, bool* minus) {
-    const char* p = s;
-    *end = s, *minus = false;
-    if (p < limit && (*p == '-' || *p == '+')) *minus = *p++ == '-';
-    if ((base == 0 || base == 16) && limit - p > 2 && p[0] == '0' && (p[1] | 32) == 'x' && digit_of(p[2]) < 16) p += 2, base = 16;
-    else if (base == 0) base = p < limit && *p == '0' ? 8 : 10;
-    uint64_t v = 0;
-    for (; p < limit && static_cast<uint32_t>(digit_of(*p)) < base; p++) v = v * base + static_cast<uint32_t>(digit_of(*p)), *end = p + 1;
+void keep_integer(void* to, uint64_t v, Size size) { memcpy(to, &v, size == Size::LongLong ? 8 : size == Size::Char ? 1 : size == Size::Short ? 2 : 4); }
+bool holds_wide(Size size, bool capital, bool wide_format) { return size == Size::Short ? false : size == Size::Long || size == Size::Wide ? true : capital != wide_format; }
+
+struct Spec { bool left, plus, space, hash, zero; int width, precise; Size size; };
+template <class C> bool read_place(const C*& f, const uint64_t* first, const uint64_t*& arg) {
+    const C* p = f;
+    uint32_t n = 0;
+    while (*p >= '0' && *p <= '9' && n < 100) n = n * 10 + static_cast<uint32_t>(*p++ - '0');
+    return n && *p == '$' && (f = p + 1, arg = first + n - 1, true);
+}
+template <class C> int read_count(const C*& f, const uint64_t* first, const uint64_t*& arg) {
+    constexpr int kMost = 100000;
+    if (*f == '*') {
+        const uint64_t* from = nullptr;
+        return read_place(++f, first, from) ? static_cast<int>(*from) : static_cast<int>(*arg++);
+    }
+    int v = 0;
+    for (; *f >= '0' && *f <= '9'; f++) v = v < kMost ? v * 10 + (*f - '0') : v;
     return v;
 }
-double read_real(const char* s, const char* limit, const char** end) {
-    const char* p = s;
-    *end = s;
-    bool minus = false, any = false;
-    if (p < limit && (*p == '-' || *p == '+')) minus = *p++ == '-';
-    double v = 0;
-    int scale = 0;
-    for (; p < limit && *p >= '0' && *p <= '9'; p++) v = v * 10 + (*p - '0'), any = true;
-    if (p < limit && *p == '.')
-        for (p++; p < limit && *p >= '0' && *p <= '9'; p++) v = v * 10 + (*p - '0'), scale--, any = true;
-    if (!any) return 0;
-    *end = p;
-    if (p < limit && (*p | 32) == 'e') {
-        bool down;
-        const char* after;
-        const uint64_t e = read_integer(p + 1, limit, 10, &after, &down);
-        if (after != p + 1) scale += (down ? -1 : 1) * static_cast<int>(e > 400 ? 400 : e), *end = after;
+template <class C> Spec read_spec(const C*& f, const uint64_t* first, const uint64_t*& arg) {
+    Spec p{};
+    p.precise = -1, read_place(f, first, arg);
+    for (;; f++) {
+        if (*f == '-') p.left = true;
+        else if (*f == '+') p.plus = true;
+        else if (*f == ' ') p.space = true;
+        else if (*f == '#') p.hash = true;
+        else if (*f == '0') p.zero = true;
+        else break;
     }
-    double ten = 1;
-    for (int i = scale < 0 ? -scale : scale; i > 0; i--) ten *= 10;
-    v = scale < 0 ? v / ten : v * ten;
-    return minus ? -v : v;
-}
-int c_atoi(const char* s) {
-    while (space(*s)) s++;
-    const char* end;
-    bool minus;
-    const uint64_t v = read_integer(s, s + strlen(s), 10, &end, &minus);
-    return static_cast<int>(minus ? 0 - v : v);
-}
-double c_atof(const char* s) {
-    while (space(*s)) s++;
-    const char* end;
-    return read_real(s, s + strlen(s), &end);
-}
-uint32_t g_seed = 1;
-void c_srand(uint32_t s) { g_seed = s; }
-int c_rand() { return static_cast<int>((g_seed = g_seed * 214013 + 2531011) >> 16 & 0x7fff); }
-float c_remainderf(float a, float b) {
-    const double q = static_cast<double>(a) / static_cast<double>(b);
-    double r = q;
-    __asm__("roundsd $0, %0, %0" : "+x"(r));
-    return static_cast<float>(static_cast<double>(a) - r * static_cast<double>(b));
+    p.width = read_count(f, first, arg);
+    if (p.width < 0) p.left = true, p.width = -p.width;
+    if (*f == '.') f++, p.precise = read_count(f, first, arg);
+    return p.size = read_size(f), p;
 }
 
-struct Sink {
-    char* out;
-    uint64_t cap, n;
-    bool wide = false;
-    void put(char c) { if (n < cap && out) out[n] = c; n++; }
-    void put(const char* s, uint64_t size) { for (uint64_t i = 0; i < size; i++) put(s[i]); }
-    void pad(char c, int64_t count) { for (; count > 0; count--) put(c); }
-};
-void print(Sink* to, const char* f, const uint64_t* arg) {
-    for (; *f; f++) {
-        if (*f != '%') { to->put(*f); continue; }
-        if (*++f == '%') { to->put('%'); continue; }
-        char spec[48] = "%";
-        size_t n = 1;
-        bool left = false;
-        for (; *f && strchr("-+ #0", *f); f++) left = left || *f == '-', n < 8 ? void(spec[n++] = *f) : void();
-        int width = 0, precise = -1;
-        if (*f == '*') width = static_cast<int>(*arg++), f++;
-        else for (; *f >= '0' && *f <= '9'; f++) width = width * 10 + *f - '0';
-        if (width < 0) left = true, width = -width;
-        if (*f == '.') {
-            precise = 0;
-            if (*++f == '*') precise = static_cast<int>(*arg++), f++;
-            else for (; *f >= '0' && *f <= '9'; f++) precise = precise * 10 + *f - '0';
+template <class C, class S> void put_text(Out<C>& out, const S* s, size_t n) {
+    for (size_t i = 0; i < n;) {
+        if constexpr (sizeof(C) == sizeof(S)) out.put(unit(s[i++]));
+        else out.code(next_code(s, n, &i));
+    }
+}
+template <class C, class S> void put_string(Out<C>& out, const S* s, size_t n, const Spec& p) {
+    size_t units = n;
+    if constexpr (sizeof(C) != sizeof(S)) {
+        Out<C> count{nullptr, 0, 0};
+        const size_t all = n;
+        for (size_t at = n = units = 0; at < all; n = at, units = count.n) {
+            count.code(next_code(s, all, &at));
+            if (p.precise >= 0 && count.n > static_cast<size_t>(p.precise)) break;
         }
-        int size = 4;
-        bool wide = false, narrow = false;
-        for (;; f++) {
-            if (*f == 'l') { if (wide) size = 8; wide = true; }
-            else if (*f == 'h') size = size == 2 ? 1 : 2, narrow = true;
-            else if (*f == 'z' || *f == 'j' || *f == 't') size = 8;
-            else if (*f == 'I') { if (f[1] == '6' && f[2] == '4') f += 2, size = 8; else if (f[1] == '3' && f[2] == '2') f += 2; else size = 8; }
-            else if (*f == 'w') wide = true;
-            else if (*f != 'L') break;
+    }
+    const int64_t gap = p.width - static_cast<int64_t>(units);
+    if (!p.left) out.fill(p.zero ? '0' : ' ', gap);
+    put_text(out, s, n);
+    if (p.left) out.fill(' ', gap);
+}
+template <class C, class S> void put_string(Out<C>& out, const S* s, const Spec& p) {
+    if (!s) return put_string(out, "(null)", p);
+    put_string(out, s, p.precise < 0 ? length(s) : length(s, static_cast<size_t>(p.precise)), p);
+}
+template <class C> void put_integer(Out<C>& out, uint64_t v, const char* sign, uint32_t base, bool capital, const Spec& p) {
+    char digits[32], head[3] = {*sign, '\0', '\0'};
+    int n = 0;
+    const bool none = v == 0;
+    for (; v || (!n && p.precise); v /= base) digits[n++] = (capital ? "0123456789ABCDEF" : "0123456789abcdef")[v % base];
+    if (p.hash && base == 16 && !none) head[0] = '0', head[1] = capital ? 'X' : 'x';
+    if (p.hash && base == 8 && !none && p.precise <= n) digits[n++] = '0';
+    const int before = static_cast<int>(strlen(head));
+    int zeros = p.precise > n ? p.precise - n : 0;
+    if (p.zero && !p.left && p.precise < 0 && p.width > before + n) zeros = p.width - before - n;
+    const int gap = p.width - before - zeros - n;
+    if (!p.left) out.fill(' ', gap);
+    for (const char* h = head; *h; h++) out.put(static_cast<uint8_t>(*h));
+    out.fill('0', zeros);
+    while (n) out.put(static_cast<uint8_t>(digits[--n]));
+    if (p.left) out.fill(' ', gap);
+}
+void widen_exponent(char* text, int* n, const Spec& p) {
+    char* e = text;
+    while (*e && *e != 'e' && *e != 'E') e++;
+    if (!*e || digit(e[2]) > 9 || digit(e[3]) > 9 || digit(e[4]) <= 9) return;
+    memmove(e + 3, e + 2, strlen(e + 2) + 1), e[2] = '0', ++*n;
+    if (*n <= p.width || (*n > p.width + 1)) return;
+    if (*text == ' ') memmove(text, text + 1, static_cast<size_t>((*n)--));
+    else if (text[*n - 1] == ' ') text[--*n] = '\0';
+}
+template <class C> void put_real(Out<C>& out, const uint64_t* bits, char how, const Spec& p, uint64_t options) {
+    constexpr int kMostWidth = 400, kMostDigits = 340;
+    char f[12] = "%", text[800];
+    size_t at = 1;
+    if (p.left) f[at++] = '-';
+    if (p.plus) f[at++] = '+';
+    if (p.space) f[at++] = ' ';
+    if (p.hash) f[at++] = '#';
+    if (p.zero) f[at++] = '0';
+    memcpy(f + at, "*.*", 3), f[at + 3] = how, f[at + 4] = '\0';
+    double v;
+    memcpy(&v, bits, sizeof v);
+    int n = snprintf(text, sizeof text, f, p.width < kMostWidth ? p.width : kMostWidth, p.precise < kMostDigits ? p.precise : kMostDigits, v);
+    if (n < 0) return;
+    if (n >= static_cast<int>(sizeof text) - 1) n = sizeof text - 2, text[n] = '\0';
+    if (options & kThreeDigits && (how | 32) != 'a') widen_exponent(text, &n, p);
+    put_text(out, text, static_cast<size_t>(n));
+}
+uint64_t cut(uint64_t v, Size size, bool sign) {
+    const int away = size == Size::LongLong ? 0 : size == Size::Char ? 56 : size == Size::Short ? 48 : 32;
+    return sign ? static_cast<uint64_t>(static_cast<int64_t>(v << away) >> away) : v << away >> away;
+}
+
+}
+
+uint32_t next_code(const char* s, size_t n, size_t* at) {
+    const uint8_t* const p = reinterpret_cast<const uint8_t*>(s) + *at;
+    const size_t left = n - (*at)++;
+    const uint32_t first = *p;
+    const uint32_t more = first >= 0xc2 && first < 0xe0 ? 1 : first >= 0xe0 && first < 0xf0 ? 2 : first >= 0xf0 && first < 0xf5 ? 3 : 0;
+    if (!more || more >= left) return first;
+    uint32_t c = first & (0x3f >> more);
+    for (uint32_t i = 1; i <= more; i++) {
+        if ((p[i] & 0xc0) != 0x80) return first;
+        c = c << 6 | (p[i] & 0x3f);
+    }
+    if ((more == 2 && (c < 0x800 || (c >= 0xd800 && c < 0xe000))) || (more == 3 && (c < 0x10000 || c > 0x10ffff))) return first;
+    return *at += more, c;
+}
+uint32_t next_code(const wchar_t* s, size_t n, size_t* at) {
+    const uint32_t c = unit(s[(*at)++]);
+    if (c < 0xd800 || c >= 0xdc00 || *at == n || (unit(s[*at]) & 0xfc00) != 0xdc00) return c;
+    return 0x10000 + ((c - 0xd800) << 10) + (unit(s[(*at)++]) - 0xdc00);
+}
+
+template <class C> void print(Out<C>& out, const C* f, const uint64_t* arg, uint64_t options) {
+    constexpr bool kWideFormat = sizeof(C) > 1;
+    const uint64_t* const first = arg;
+    while (*f) {
+        const C* const from = f;
+        if (*f != '%') {
+            while (*f && *f != '%') f++;
+            put_text(out, from, static_cast<size_t>(f - from));
+            continue;
         }
-        if (!*f) return;
-        const uint64_t v = *arg++;
-        char text[400];
-        int wrote = 0;
-        switch (*f) {
+        const Spec p = read_spec(++f, first, arg);
+        const uint32_t how = unit(*f);
+        if (!how) return;
+        f++;
+        switch (how) {
+        case '%': out.put('%'); break;
+        case 'd': case 'i': {
+            const int64_t v = static_cast<int64_t>(cut(*arg++, p.size, true));
+            put_integer(out, v < 0 ? 0 - static_cast<uint64_t>(v) : static_cast<uint64_t>(v), v < 0 ? "-" : p.plus ? "+" : p.space ? " " : "", 10, false, p);
+            break;
+        }
+        case 'u': put_integer(out, cut(*arg++, p.size, false), "", 10, false, p); break;
+        case 'o': put_integer(out, cut(*arg++, p.size, false), "", 8, false, p); break;
+        case 'x': case 'X': put_integer(out, cut(*arg++, p.size, false), "", 16, how == 'X', p); break;
+        case 'p': put_integer(out, *arg++, "", 16, true, {p.left, false, false, false, false, p.width, 16, p.size}); break;
         case 'c': case 'C': {
-            const wchar_t one = static_cast<wchar_t>(v);
-            if (!narrow && (wide || (*f == 'C') != to->wide) && one >= 0x80) wrote = WideCharToMultiByte(CP_UTF8, 0, &one, 1, text, sizeof text, nullptr, nullptr);
-            else text[0] = static_cast<char>(v), wrote = 1;
+            const uint64_t v = *arg++;
+            const wchar_t wide = static_cast<wchar_t>(v);
+            const char narrow = static_cast<char>(v);
+            const Spec one = {p.left, false, false, false, false, p.width, -1, p.size};
+            holds_wide(p.size, how == 'C', kWideFormat && options & kWideMeansWide) ? put_string(out, &wide, 1, one) : put_string(out, &narrow, 1, one);
             break;
         }
         case 's': case 'S': {
-            if (!narrow && (wide || (*f == 'S') != to->wide)) {
-                const wchar_t* const w = v ? reinterpret_cast<const wchar_t*>(v) : L"(null)";
-                char part[8];
-                uint64_t total = 0, units = 0;
-                const auto each = [&](bool real) {
-                    for (units = 0; w[units] && (precise < 0 || total < static_cast<uint64_t>(precise)); ) {
-                        const int two = (w[units] & 0xfc00) == 0xd800 && w[units + 1] ? 2 : 1;
-                        const int k = WideCharToMultiByte(CP_UTF8, 0, w + units, two, part, sizeof part, nullptr, nullptr);
-                        units += static_cast<uint64_t>(two), total += static_cast<uint64_t>(k > 0 ? k : 0);
-                        if (real && k > 0) to->put(part, static_cast<uint64_t>(k));
-                    }
-                };
-                each(false);
-                const int64_t gap = width - static_cast<int64_t>(total);
-                if (!left) to->pad(' ', gap);
-                total = 0, each(true);
-                if (left) to->pad(' ', gap);
-                continue;
-            }
-            const char* const s = v ? reinterpret_cast<const char*>(v) : "(null)";
-            uint64_t len = 0;
-            while ((precise < 0 || len < static_cast<uint64_t>(precise)) && s[len]) len++;
-            if (!left) to->pad(' ', width - static_cast<int64_t>(len));
-            to->put(s, len);
-            if (left) to->pad(' ', width - static_cast<int64_t>(len));
-            continue;
+            const uint64_t v = *arg++;
+            holds_wide(p.size, how == 'S', kWideFormat && options & kWideMeansWide) ? put_string(out, reinterpret_cast<const wchar_t*>(v), p) : put_string(out, reinterpret_cast<const char*>(v), p);
+            break;
         }
-        case 'p': wrote = snprintf(text, sizeof text, "%016llX", static_cast<unsigned long long>(v)); break;
-        case 'n': continue;
-        case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': {
-            const bool sign = *f == 'd' || *f == 'i';
-            const int cut = 64 - size * 8;
-            const uint64_t shown = sign ? static_cast<uint64_t>(static_cast<int64_t>(v << cut) >> cut) : v << cut >> cut;
-            if (precise > 300) precise = 300;
-            if (width > 300) to->pad(' ', width - 300), width = 300;
-            memcpy(spec + n, "*.*ll", 5), spec[n + 5] = *f, spec[n + 6] = '\0';
-            if (precise >= 0) wrote = snprintf(text, sizeof text, spec, left ? -width : width, precise, static_cast<unsigned long long>(shown));
-            else spec[n + 1] = 'l', spec[n + 2] = 'l', spec[n + 3] = *f, spec[n + 4] = '\0', wrote = snprintf(text, sizeof text, spec, left ? -width : width, static_cast<unsigned long long>(shown));
-            to->put(text, static_cast<uint64_t>(wrote));
-            continue;
+        case 'Z': {
+            const struct Counted { uint16_t bytes, room; const void* text; }* const s = reinterpret_cast<const Counted*>(*arg++);
+            if (!s || !s->text) put_string(out, static_cast<const char*>(nullptr), p);
+            else if (p.size == Size::Long || p.size == Size::Wide) put_string(out, static_cast<const wchar_t*>(s->text), s->bytes / 2u, p);
+            else put_string(out, static_cast<const char*>(s->text), s->bytes, p);
+            break;
         }
-        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
-            double d;
-            memcpy(&d, &v, sizeof d);
-            if (precise < 0) precise = 6;
-            if (precise > 60) precise = 60;
-            if (width > 300) to->pad(' ', width - 300), width = 300;
-            memcpy(spec + n, "*.*", 3), spec[n + 3] = *f, spec[n + 4] = '\0';
-            wrote = snprintf(text, sizeof text, spec, left ? -width : width, precise, d);
-            to->put(text, static_cast<uint64_t>(wrote < 0 ? 0 : wrote < static_cast<int>(sizeof text) ? wrote : static_cast<int>(sizeof text) - 1));
-            continue;
+        case 'n':
+            if (void* const to = crt_counts ? reinterpret_cast<void*>(*arg) : nullptr) keep_integer(to, out.n, p.size);
+            arg++;
+            break;
+        case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': case 'a': case 'A': put_real(out, arg++, static_cast<char>(how), p, options); break;
+        default: put_text(out, from, static_cast<size_t>(f - from));
         }
-        default: continue;
-        }
-        if (!left) to->pad(' ', width - wrote);
-        to->put(text, static_cast<uint64_t>(wrote));
-        if (left) to->pad(' ', width - wrote);
     }
 }
-int c_vsprintf(uint64_t options, char* out, uint64_t cap, const char* format, void*, const uint64_t* args) {
-    constexpr uint64_t kLegacyEnd = 1, kStandard = 2;
-    if (!format) return -1;
-    Sink to = {out, cap, 0};
-    print(&to, format, args);
-    if (!out || !cap) return static_cast<int>(to.n);
-    if (to.n < cap) return out[to.n] = '\0', static_cast<int>(to.n);
-    if (options & kStandard) return out[cap - 1] = '\0', static_cast<int>(to.n);
-    if (options & kLegacyEnd || to.n > cap) out[cap - 1] = options & kLegacyEnd ? '\0' : out[cap - 1];
-    return to.n == cap ? static_cast<int>(to.n) : -1;
+template <class C> int print_to(uint64_t options, C* out, size_t cap, const C* f, const uint64_t* args) {
+    if (!f || (!out && cap)) return crt_fail(kInvalid), -1;
+    Out<C> o{out, cap, 0};
+    print(o, f, args, options);
+    if (o.n > INT32_MAX) return -1;
+    const int n = static_cast<int>(o.n);
+    if (!out) return n;
+    if (o.n < cap) out[n] = 0;
+    else if (options & kStandard && cap) out[cap - 1] = 0;
+    return o.n <= cap || options & kStandard ? n : -1;
 }
-int c_vsprintf_s(uint64_t, char* out, uint64_t cap, const char* format, void* locale, const uint64_t* args) {
-    const int n = c_vsprintf(2, out, cap, format, locale, args);
-    return n >= 0 && static_cast<uint64_t>(n) < cap ? n : (out && cap ? void(*out = '\0') : void(), -1);
-}
-int c_vsnprintf_s(uint64_t, char* out, uint64_t cap, uint64_t most, const char* format, void* locale, const uint64_t* args) {
-    const uint64_t room = most < cap ? most + 1 : cap;
-    const int n = c_vsprintf(2, out, room, format, locale, args);
-    return n >= 0 && static_cast<uint64_t>(n) < room ? n : -1;
-}
-
-void say(const char* p, uint64_t n) {
-    if (!n || n >= 240) return;
-    char line[240];
-    memcpy(line, p, n), line[n] = '\0';
-    if (line[n - 1] == '\n') line[n - 1] = '\0';
-    if (line[0]) logf("[pe] dice: %s", line);
+template <class C> int print_checked(uint64_t options, C* out, size_t cap, size_t most, const C* f, const uint64_t* args) {
+    if (!f || !out || !cap) return crt_fail(kInvalid), -1;
+    Out<C> o{out, cap, 0};
+    print(o, f, args, options);
+    if (o.n < cap && o.n <= most) return out[o.n] = 0, static_cast<int>(o.n);
+    if (most == kCutToFit || most < cap) return out[most < cap ? most : cap - 1] = 0, -1;
+    return out[0] = 0, crt_fail(kOutOfRange), -1;
 }
 
-int c_vsscanf(uint64_t, const char* s, uint64_t size, const char* f, void*, const uint64_t* arg) {
-    if (!s || !f) return -1;
-    const char* limit = s;
-    while (size-- && *limit) limit++;
-    const char* p = s;
+namespace {
+
+template <class C> struct In {
+    const C* s;
+    size_t n, at;
+    int32_t look() const { return at < n && s[at] ? static_cast<int32_t>(unit(s[at])) : -1; }
+    void spaces() { while (is_space(look())) at++; }
+};
+struct Integer { uint64_t v; bool any, minus, over; };
+template <class C> Integer read_integer(In<C>& in, uint32_t base, size_t most) {
+    Integer r{};
+    In<C> i = in;
+    if (most < i.n - i.at) i.n = i.at + most;
+    if (i.look() == '-' || i.look() == '+') r.minus = i.s[i.at++] == '-';
+    if ((base == 0 || base == 16) && i.look() == '0' && i.n - i.at > 2 && (i.s[i.at + 1] | 32) == 'x' && digit(i.s[i.at + 2]) < 16) i.at += 2, base = 16;
+    if (base == 0) base = i.look() == '0' ? 8 : 10;
+    for (uint32_t d; i.look() >= 0 && (d = digit(i.look())) < base; i.at++, r.any = true) r.over = r.over || __builtin_mul_overflow(r.v, base, &r.v) || __builtin_add_overflow(r.v, d, &r.v);
+    if (r.any) in.at = i.at;
+    return r;
+}
+template <class R, class C> R to_integer(const C* s, C** end, int base) {
+    if (!s || base < 0 || base == 1 || base > 36) return crt_fail(kInvalid), R{};
+    constexpr bool kSigned = std::is_signed_v<R>;
+    constexpr uint64_t kMost = kSigned ? ~0ull >> (65 - 8 * sizeof(R)) : ~0ull >> (64 - 8 * sizeof(R));
+    In<C> in{s, kCutToFit, 0};
+    in.spaces();
+    const Integer i = read_integer(in, static_cast<uint32_t>(base), kCutToFit);
+    if (end) *end = const_cast<C*>(i.any ? s + in.at : s);
+    const uint64_t limit = kMost + (kSigned && i.minus);
+    if (i.over || i.v > limit) return crt_fail(kOutOfRange), static_cast<R>(kSigned && i.minus ? 0 - limit : limit);
+    return static_cast<R>(i.minus ? 0 - i.v : i.v);
+}
+template <class R, class C> R plain_integer(const C* s) { return to_integer<R, C>(s, nullptr, 10); }
+
+double checked(double v, const char* s) {
+    while (is_space(*s) || *s == '-' || *s == '+') s++;
+    const bool hexadecimal = *s == '0' && (s[1] | 32) == 'x';
+    bool any = false;
+    for (const char* p = s + 2 * hexadecimal; *p == '.' || digit(*p) < (hexadecimal ? 16u : 10u); p++) any = any || (*p != '0' && *p != '.');
+    if (any && (v == 0 || __builtin_isinf(v))) crt_fail(kOutOfRange);
+    return v;
+}
+double real_of(const char* s, char** end) { return checked(strtod(s, end), s); }
+double real_of(const wchar_t* s, wchar_t** end) {
+    char text[1200], *stop;
+    size_t n = 0;
+    for (; s[n] && unit(s[n]) < 128 && n + 1 < sizeof text; n++) text[n] = static_cast<char>(s[n]);
+    text[n] = '\0';
+    const double v = checked(strtod(text, &stop), text);
+    if (end) *end = const_cast<wchar_t*>(s) + (stop - text);
+    return v;
+}
+template <class C> double to_double(const C* s, C** end) { return real_of(s, end); }
+float wide_strtof(const wchar_t* s, wchar_t** end) {
+    const double v = real_of(s, end);
+    const float f = static_cast<float>(v);
+    if (__builtin_isinf(f) || (!(f < 0) && !(f > 0) && (v < 0 || v > 0))) crt_fail(kOutOfRange);
+    return f;
+}
+float strtof_(const char* s, char** end) { const float v = strtof(s, end); return checked(static_cast<double>(v), s), v; }
+template <class C> double plain_double(const C* s) { return real_of(s, nullptr); }
+
+template <class T, class C> C* from_integer(T v, C* out, int base) {
+    char digits[66];
+    int n = 0;
+    const bool minus = base == 10 && v < T(0);
+    uint64_t left = minus ? 0 - static_cast<uint64_t>(v) : sizeof(T) == 4 ? static_cast<uint32_t>(v) : static_cast<uint64_t>(v);
+    do digits[n++] = "0123456789abcdefghijklmnopqrstuvwxyz"[left % static_cast<uint32_t>(base)]; while (left /= static_cast<uint32_t>(base));
+    if (minus) digits[n++] = '-';
+    C* to = out;
+    while (n) *to++ = static_cast<C>(digits[--n]);
+    return *to = 0, out;
+}
+template <class T, class C> int from_integer_checked(T v, C* out, size_t cap, int base) {
+    if (!out || !cap || base < 2 || base > 36) return crt_fail(kInvalid);
+    C text[66];
+    from_integer(v, text, base);
+    const size_t n = length(text);
+    if (n >= cap) return out[0] = 0, crt_fail(kOutOfRange);
+    return memcpy(out, text, (n + 1) * sizeof *out), 0;
+}
+
+template <class C> bool in_set(const C* set, const C* end, int32_t c) {
+    for (; set < end; set++) {
+        if (set + 2 < end && set[1] == '-') {
+            if (static_cast<uint32_t>(c) - unit(*set) <= unit(set[2]) - unit(*set)) return true;
+            set += 2;
+        } else if (static_cast<uint32_t>(c) == unit(*set)) return true;
+    }
+    return false;
+}
+void keep_unit(void* to, bool wide, size_t at, uint32_t c) { wide ? void(static_cast<wchar_t*>(to)[at] = static_cast<wchar_t>(c)) : void(static_cast<char*>(to)[at] = static_cast<char>(c)); }
+
+}
+
+template <class C> int scan(uint64_t options, const C* s, size_t n, const C* f, const uint64_t* arg, size_t* used) {
+    if (!s || !f) return crt_fail(kInvalid), -1;
+    In<C> in{s, n, 0};
     int got = 0;
-    for (; *f; f++) {
-        if (space(*f)) { while (p < limit && space(*p)) p++; continue; }
-        if (*f != '%') { if (p == limit) return got ? got : -1; if (*p++ != *f) return got; continue; }
-        if (*++f == '%') { while (p < limit && space(*p)) p++; if (p == limit || *p++ != '%') return got; continue; }
-        const bool skip = *f == '*';
+    bool any = false;
+    const auto finish = [&](bool at_end) { return used ? *used = in.at : 0, at_end && !any ? -1 : got; };
+    while (*f) {
+        if (is_space(unit(*f))) { in.spaces(), f++; continue; }
+        if (*f != '%' || f[1] == '%') {
+            if (*f == '%') f++, in.spaces();
+            if (in.look() != static_cast<int32_t>(unit(*f))) return finish(in.look() < 0);
+            in.at++, f++;
+            continue;
+        }
+        const bool skip = *++f == '*';
         f += skip;
-        uint64_t most = 0;
-        for (; *f >= '0' && *f <= '9'; f++) most = most * 10 + static_cast<uint64_t>(*f - '0');
-        int bytes = 4;
-        bool one = false;
-        for (;; f++) {
-            if (*f == 'l') { if (one) bytes = 8; one = true; }
-            else if (*f == 'h') bytes = bytes == 2 ? 1 : 2;
-            else if (*f == 'z' || *f == 'j' || *f == 't') bytes = 8;
-            else if (*f == 'I' && f[1] == '6' && f[2] == '4') f += 2, bytes = 8;
-            else break;
-        }
-        if (!*f) return got;
+        size_t most = 0;
+        for (; *f >= '0' && *f <= '9'; f++) most = most * 10 + static_cast<size_t>(*f - '0');
+        const Size size = read_size(f);
+        const uint32_t how = unit(*f);
+        if (!how) break;
+        f++;
         void* const to = skip ? nullptr : reinterpret_cast<void*>(*arg++);
-        if (*f == 'n') { if (to) { const uint64_t at = static_cast<uint64_t>(p - s); memcpy(to, &at, static_cast<size_t>(bytes)); } continue; }
-        if (*f != 'c' && *f != '[') while (p < limit && space(*p)) p++;
-        if (p == limit) return got ? got : -1;
-        const char* const stop = most && most < static_cast<uint64_t>(limit - p) ? p + most : limit;
-        const char* end = p;
-        if (strchr("diuxXop", *f)) {
-            bool minus;
-            uint64_t v = read_integer(p, stop, *f == 'i' ? 0 : (*f | 32) == 'x' || *f == 'p' ? 16 : *f == 'o' ? 8 : 10, &end, &minus);
-            if (end == p) return got;
-            if (minus) v = 0 - v;
-            if (to) memcpy(to, &v, static_cast<size_t>(*f == 'p' ? 8 : bytes));
-        } else if (strchr("fFeEgGaA", *f)) {
-            const double d = read_real(p, stop, &end);
-            if (end == p) return got;
-            const float small = static_cast<float>(d);
-            if (to) one ? memcpy(to, &d, sizeof d) : memcpy(to, &small, sizeof small);
-        } else {
-            bool set[256] = {};
-            if (*f == '[') {
-                const bool out = *++f == '^';
-                f += out;
-                const char* const first = f;
-                for (; *f && (*f != ']' || f == first); f++) {
-                    if (*f == '-' && f > first && f[1] && f[1] != ']') { for (int c = static_cast<uint8_t>(f[-1]); c <= static_cast<uint8_t>(f[1]); c++) set[c] = true; f++; }
-                    else set[static_cast<uint8_t>(*f)] = true;
-                }
-                if (!*f) return got;
-                if (out) for (bool& b : set) b = !b;
-            } else {
-                for (int c = 0; c < 256; c++) set[c] = *f == 'c' || !space(static_cast<char>(c));
+        const bool one = how == 'c' || how == 'C', set = how == '[', text = one || set || how == 's' || how == 'S';
+        const size_t room = text && to && options & kSizesGiven ? static_cast<uint32_t>(*arg++) : kCutToFit;
+        if (how == 'n') { if (to) keep_integer(to, in.at, size); continue; }
+        if (!one && !set) in.spaces();
+        if (in.look() < 0) return finish(true);
+        const size_t limit = most ? most : one ? 1 : kCutToFit;
+        if (text) {
+            const bool wide = holds_wide(size, how == 'C' || how == 'S', sizeof(C) > 1 && options & kScanWideMeansWide), others = set && *f == '^';
+            const C *const first = f += others, *last = first;
+            if (set) {
+                last += *last == ']';
+                while (*last && *last != ']') last++;
+                f = *last ? last + 1 : last;
             }
-            const char* const last = *f == 'c' ? p + (most ? most : 1) : stop;
-            if (last > limit) return got;
-            while (end < last && set[static_cast<uint8_t>(*end)]) end++;
-            if (end == p) return got;
-            char* const text = static_cast<char*>(to);
-            if (to) memcpy(text, p, static_cast<size_t>(end - p));
-            if (to && *f != 'c') text[end - p] = '\0';
+            size_t k = 0, kept = 0;
+            for (int32_t c; k < limit && (c = in.look()) >= 0 && (one || (set ? in_set(first, last, c) != others : !is_space(c)));) {
+                uint32_t units[4], n = 1;
+                size_t next = in.at + 1;
+                units[0] = static_cast<uint32_t>(c);
+                if (wide != (sizeof(C) > 1)) {
+                    const uint32_t code = next_code(in.s, in.n, &(next = in.at));
+                    char b[4];
+                    wchar_t w[4];
+                    Out<char> narrow{b, 4, 0};
+                    Out<wchar_t> broad{w, 4, 0};
+                    wide ? broad.code(code) : narrow.code(code), n = static_cast<uint32_t>(wide ? broad.n : narrow.n);
+                    for (uint32_t i = 0; i < n; i++) units[i] = wide ? unit(w[i]) : unit(b[i]);
+                }
+                k += next - in.at, in.at = next;
+                if (!to) continue;
+                if (kept + n - 1 + !one >= room) return room ? keep_unit(to, wide, 0, 0) : void(), finish(false);
+                for (uint32_t i = 0; i < n; i++) keep_unit(to, wide, kept++, units[i]);
+            }
+            if (!k || (one && k < limit)) return finish(in.look() < 0 && !k);
+            if (to && !one) keep_unit(to, wide, kept, 0);
+        } else if (strchr("diuoxXp", static_cast<int>(how))) {
+            const Integer i = read_integer(in, how == 'i' ? 0 : how == 'o' ? 8 : how == 'd' || how == 'u' ? 10 : 16, limit);
+            if (!i.any) return finish(false);
+            if (to) keep_integer(to, i.minus ? 0 - i.v : i.v, how == 'p' ? Size::LongLong : size);
+        } else if (strchr("eEfFgGaA", static_cast<int>(how))) {
+            char number[128], *end;
+            size_t k = 0;
+            for (; k + 1 < sizeof number && k < limit && in.at + k < in.n && unit(in.s[in.at + k]) > ' ' && unit(in.s[in.at + k]) < 127; k++) number[k] = static_cast<char>(in.s[in.at + k]);
+            number[k] = '\0';
+            const double v = strtod(number, &end);
+            if (end == number) return finish(false);
+            in.at += static_cast<size_t>(end - number);
+            const float small = static_cast<float>(v);
+            if (to) size == Size::Long || size == Size::Double ? memcpy(to, &v, sizeof v) : memcpy(to, &small, sizeof small);
+        } else {
+            return finish(false);
         }
-        p = end, got += !skip;
+        any = true, got += to != nullptr;
     }
-    return got;
+    return finish(false);
 }
 
-[[noreturn]] void c_abort() {
-    logf("[pe] el mod se para el solo (abort)");
-    __builtin_trap();
-}
-void c_exit(int) { c_abort(); }
+template void print(Out<char>&, const char*, const uint64_t*, uint64_t);
+template void print(Out<wchar_t>&, const wchar_t*, const uint64_t*, uint64_t);
+template int print_to(uint64_t, char*, size_t, const char*, const uint64_t*);
+template int print_to(uint64_t, wchar_t*, size_t, const wchar_t*, const uint64_t*);
+template int print_checked(uint64_t, char*, size_t, size_t, const char*, const uint64_t*);
+template int print_checked(uint64_t, wchar_t*, size_t, size_t, const wchar_t*, const uint64_t*);
+template int scan(uint64_t, const char*, size_t, const char*, const uint64_t*, size_t*);
+template int scan(uint64_t, const wchar_t*, size_t, const wchar_t*, const uint64_t*, size_t*);
 
+namespace {
+
+template <class C> int common_print(uint64_t options, C* out, uint64_t cap, const C* f, void*, const uint64_t* args) { return print_to(options, out, cap, f, args); }
+template <class C> int common_print_s(uint64_t options, C* out, uint64_t cap, const C* f, void*, const uint64_t* args) { return print_checked(options, out, cap, cap, f, args); }
+template <class C> int common_print_n(uint64_t options, C* out, uint64_t cap, uint64_t most, const C* f, void*, const uint64_t* args) { return print_checked(options, out, cap, most, f, args); }
+template <class C> int common_scan(uint64_t options, const C* s, uint64_t n, const C* f, void*, const uint64_t* args) { return scan<C>(options, s, n, f, args, nullptr); }
+
+using N = char;
+using W = wchar_t;
 const Row kRows[] = {
-    VP_ROW_AS("malloc", c_malloc), VP_ROW_AS("free", c_free), VP_ROW_AS("calloc", c_calloc), VP_ROW_AS("realloc", c_realloc),
-    VP_ROW_AS("_aligned_malloc", c_aligned), VP_ROW_AS("_aligned_free", c_free),
-    VP_ROW_AS("memchr", c_memchr), VP_ROW_AS("strstr", c_strstr), VP_ROW_AS("strchr", c_strchr), VP_ROW_AS("strrchr", c_strrchr), VP_ROW_AS("wcslen", c_wcslen),
-    VP_ROW_AS("_wcsnicmp", c_wcsnicmp), VP_ROW_AS("_wcsicmp", c_wcsicmp), VP_ROW_AS("atoi", c_atoi), VP_ROW_AS("atof", c_atof),
-    VP_ROW_AS("rand", c_rand), VP_ROW_AS("srand", c_srand), VP_ROW_AS("remainderf", c_remainderf),
-    VP_ROW_AS("__stdio_common_vsprintf", c_vsprintf), VP_ROW_AS("__stdio_common_vsprintf_s", c_vsprintf_s), VP_ROW_AS("__stdio_common_vsnprintf_s", c_vsnprintf_s),
-    VP_ROW_AS("__stdio_common_vsscanf", c_vsscanf),
-    VP_ROW_AS("abort", c_abort), VP_ROW_AS("_exit", c_exit), VP_ROW_AS("exit", c_exit),
+    VP_ROW_AS("__stdio_common_vsprintf", common_print<N>), VP_ROW_AS("__stdio_common_vswprintf", common_print<W>), VP_ROW_AS("__stdio_common_vsprintf_s", common_print_s<N>), VP_ROW_AS("__stdio_common_vswprintf_s", common_print_s<W>),
+    VP_ROW_AS("__stdio_common_vsprintf_p", common_print_s<N>), VP_ROW_AS("__stdio_common_vswprintf_p", common_print_s<W>), VP_ROW_AS("__stdio_common_vsnprintf_s", common_print_n<N>), VP_ROW_AS("__stdio_common_vsnwprintf_s", common_print_n<W>),
+    VP_ROW_AS("__stdio_common_vsscanf", common_scan<N>), VP_ROW_AS("__stdio_common_vswscanf", common_scan<W>),
+#define BOTH(n, w, f, ...) VP_ROW_AS(n, (f<__VA_ARGS__, N>)), VP_ROW_AS(w, (f<__VA_ARGS__, W>))
+    BOTH("strtol", "wcstol", to_integer, int32_t), BOTH("strtoul", "wcstoul", to_integer, uint32_t), BOTH("strtoll", "wcstoll", to_integer, int64_t), BOTH("strtoull", "wcstoull", to_integer, uint64_t),
+    BOTH("strtoimax", "wcstoimax", to_integer, int64_t), BOTH("strtoumax", "wcstoumax", to_integer, uint64_t), BOTH("_strtoi64", "_wcstoi64", to_integer, int64_t), BOTH("_strtoui64", "_wcstoui64", to_integer, uint64_t),
+    BOTH("atoi", "_wtoi", plain_integer, int32_t), BOTH("atol", "_wtol", plain_integer, int32_t), BOTH("atoll", "_wtoll", plain_integer, int64_t), BOTH("_atoi64", "_wtoi64", plain_integer, int64_t),
+    VP_ROW_AS("strtod", to_double<N>), VP_ROW_AS("wcstod", to_double<W>), VP_ROW_AS("strtold", to_double<N>), VP_ROW_AS("wcstold", to_double<W>),
+    VP_ROW_AS("strtof", strtof_), VP_ROW_AS("wcstof", wide_strtof),
+    VP_ROW_AS("atof", plain_double<N>), VP_ROW_AS("_wtof", plain_double<W>),
+    BOTH("_itoa", "_itow", from_integer, int32_t), BOTH("_ltoa", "_ltow", from_integer, int32_t), BOTH("_ultoa", "_ultow", from_integer, uint32_t), BOTH("_i64toa", "_i64tow", from_integer, int64_t), BOTH("_ui64toa", "_ui64tow", from_integer, uint64_t),
+    BOTH("_itoa_s", "_itow_s", from_integer_checked, int32_t), BOTH("_ltoa_s", "_ltow_s", from_integer_checked, int32_t), BOTH("_ultoa_s", "_ultow_s", from_integer_checked, uint32_t),
+    BOTH("_i64toa_s", "_i64tow_s", from_integer_checked, int64_t), BOTH("_ui64toa_s", "_ui64tow_s", from_integer_checked, uint64_t),
 };
 const Table kTable = table_of(kRows);
 
 }
 
 const Table* stdio_table() { return &kTable; }
-void* crt_malloc(uint64_t n) { return c_malloc(n); }
-void crt_say(const char* text, uint64_t n) { say(text, n); }
-uint64_t crt_print(char* out, uint64_t cap, const char* format, const uint64_t* args, bool wide) {
-    Sink to = {out, cap, 0, wide};
-    print(&to, format, args);
-    if (out && cap) out[to.n < cap ? to.n : cap - 1] = '\0';
-    return to.n;
-}
 
 }
 }

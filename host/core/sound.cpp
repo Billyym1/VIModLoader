@@ -280,9 +280,16 @@ void sound_exit_loop(int id) {
     if (Voice* const v = voice_of(id)) v->loops = 0;
 }
 
+namespace {
+bool g_hold;
+float g_open = 1.f;
+}
+void sound_hold(bool on) { __atomic_store_n(&g_hold, on, __ATOMIC_RELAXED); }
 bool sound_mix(int16_t* out, int frames) {
     memset(out, 0, static_cast<size_t>(frames) * 4);
     if (frames <= 0 || frames > 1024) return false;
+    const float from = g_open, to = __atomic_load_n(&g_hold, __ATOMIC_RELAXED) ? 0.f : 1.f;
+    if (from == 0.f && to == 0.f) return false;
     int waited = 0;
     while (!try_take()) {
         if (++waited == kPatience) return false;
@@ -296,7 +303,13 @@ bool sound_mix(int16_t* out, int frames) {
         add_voice(v, g_sum, frames);
     }
     __atomic_clear(&g_taken, __ATOMIC_RELEASE);
+    g_open = to;
     if (!any) return false;
+    if (from != to)
+        for (int i = 0; i < frames; i++) {
+            const float open = from + (to - from) * static_cast<float>(i) / static_cast<float>(frames);
+            g_sum[i * 2] *= open, g_sum[i * 2 + 1] *= open;
+        }
     bool heard = false;
     for (int i = 0; i < frames * 2; i++) {
         const float s = g_sum[i];

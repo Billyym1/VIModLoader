@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include "win.h"
 
 namespace vp {
@@ -11,6 +12,17 @@ struct CpInfo { uint32_t longest; uint8_t fallback[2], lead[12]; };
 int GetCPInfo(uint32_t page, CpInfo* out) {
     if (page > 1 && page != kUtf8) return answer(false, kErrBadParameter);
     *out = {4, {'?', 0}, {}};
+    return 1;
+}
+struct CpInfoW { uint8_t plain[18]; wchar_t fallback; uint32_t page; wchar_t name[260]; };
+struct CpInfoA { uint8_t plain[18]; wchar_t fallback; uint32_t page; char name[260]; };
+static_assert(sizeof(CpInfoW) == 544 && sizeof(CpInfoA) == 284, "CPINFOEX");
+template <class T> int GetCPInfoEx(uint32_t page, uint32_t, T* out) {
+    constexpr char kName[] = "65001 (UTF-8)";
+    CpInfo plain;
+    if (!GetCPInfo(page, &plain)) return 0;
+    memcpy(out->plain, &plain, sizeof out->plain), out->fallback = 0xfffd, out->page = kUtf8;
+    for (size_t i = 0; i < sizeof kName; i++) out->name[i] = kName[i];
     return 1;
 }
 
@@ -63,7 +75,7 @@ uint32_t GetUserDefaultLCID() { return kEnglish; }
 int IsValidLocale(uint32_t id, uint32_t) { return id == kEnglish; }
 
 const Row kRows[] = {
-    VP_ROW(GetACP), VP_ROW_AS("GetOEMCP", GetACP), VP_ROW(IsValidCodePage), VP_ROW(GetCPInfo), VP_ROW(GetStringTypeW),
+    VP_ROW(GetACP), VP_ROW_AS("GetOEMCP", GetACP), VP_ROW(IsValidCodePage), VP_ROW(GetCPInfo), VP_ROW_AS("GetCPInfoExW", GetCPInfoEx<CpInfoW>), VP_ROW_AS("GetCPInfoExA", GetCPInfoEx<CpInfoA>), VP_ROW(GetStringTypeW),
     VP_ROW(LCMapStringEx), VP_ROW(LCMapStringW), VP_ROW(GetUserDefaultLCID), VP_ROW(IsValidLocale),
 };
 const Table kTable = table_of(kRows);

@@ -1,3 +1,4 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include "thread.h"
 #include "vicehook.h"
 
@@ -10,8 +11,11 @@
 #include "host_api.h"
 #include "../win32/pcimage.h"
 #include "gone.h"
+#include "guard.h"
 #include "hitch.h"
 #include "pc_ahead.h"
+#include "pc_wardrobe.h"
+#include "pc_damage.h"
 #include "pc_menu.h"
 #include "pc_places.h"
 #include "pc_pose.h"
@@ -145,8 +149,10 @@ Thread* make_thread() {
 
 void tell_images(uint32_t reason) {
     for (int m = 0; m < g_image_count; m++)
-        for (void* const* f = g_images[m]->tls_callbacks; f && *f; f++)
+        for (void* const* f = g_images[m]->tls_callbacks; f && *f; f++) {
+            const Inside in(guard_at(reinterpret_cast<uint64_t>(g_images[m]->base)), VP_DOES_THREAD);
             reinterpret_cast<MsFn<void, void*, uint32_t, void*>>(*f)(g_images[m]->base, reason, nullptr);
+        }
 }
 
 void free_tls(Thread* t) {
@@ -154,7 +160,9 @@ void free_tls(Thread* t) {
 }
 
 void finish(Thread* t) {
+    fls_thread_ends(t);
     t->locks++, tell_images(kDetach), t->locks--;
+    crt_thread_ends(t);
     free_tls(t);
     t->done = true;
     if (t->closed) t->used = false;
@@ -192,7 +200,10 @@ void run_thread() {
     if (const int slot = script_slot(); slot >= 0) g_slots[slot] = {reinterpret_cast<const void*>(t->start), t, 0};
     count_from(t, ui::Cost::Mod);
     set_rest(t);
+    const Inside in(guard_at(t->start), VP_DOES_THREAD);
     if (!__builtin_setjmp(g_back[slot_of(t)])) {
+        if (t->held) thread_yield(0);
+        if (t->ends) thread_exit(t->exit_code);
         t->locks = 1, tell_images(kAttach), t->locks = 0;
         t->exit_code = t->start(t->arg);
     }
@@ -311,7 +322,7 @@ bool threads_stop(const Gone& g) {
         Thread* const t = s.thread;
         s = {}, t ? threads++ : scripts++;
         if (!t) continue;
-        once_lost(t), sync_forget(t), free_tls(t);
+        pool_lost(t), sync_forget(t), free_tls(t);
         if (g_painter == t) g_painter = nullptr;
         t->locks = 0, t->waits = false, t->done = true;
         if (t->closed) t->used = false;
@@ -333,13 +344,13 @@ bool thread_stack(uint64_t* low, uint64_t* high) {
     return true;
 }
 
-Thread* thread_create(MsFn<uint32_t, void*> start, void* arg) {
+Thread* thread_create(MsFn<uint32_t, void*> start, void* arg, bool held) {
     if (g_waiting_count == kThreads) return nullptr;
     thread_game();
     Thread* const t = make_thread();
     if (!t) return nullptr;
     t->start = start;
-    t->arg = arg;
+    t->arg = arg, t->held = held;
     g_waiting[(g_first + g_waiting_count++) % kThreads] = t;
     if (host_start_script(&run_thread, true)) return t;
     g_waiting_count--;
@@ -393,9 +404,29 @@ void thread_breathe() {
     if (thread_yield(0) && !in_charge) g_turn.frame(g_entered - from);
 }
 
+void thread_polls() {
+    constexpr uint64_t kTurnUs = 1000;
+    constexpr uint32_t kLoop = 100;
+    Thread* const me = thread_now();
+    if (!me->start || visiting() || me->locks > 0) return;
+    me->polls++;
+    if (real_us() - g_entered <= kTurnUs) return;
+    static bool told;
+    if (me->polls > kLoop && !told) {
+        const Module* const m = module_at(reinterpret_cast<const void*>(me->start));
+        told = true, logf("[pe] un hilo de %s pregunta sin parar: 1 ms por fotograma", m ? m->name : "un mod");
+    }
+    if (thread_yield(0)) me->polls = 0;
+}
+void threads_clear_slot(uint32_t slot) {
+    for (Thread* t : g_threads)
+        if (t && t->used && slot < kFlsSlots) t->fls[slot] = nullptr;
+}
+
 static bool back_from(Thread* me, bool waited, ui::Cost was) {
     pc_script_frame();
     pc_world_frame();
+    pc_damage_frame();
     pc_people_frame();
     pc_places_frame();
     pc_tuning_frame();
@@ -403,6 +434,7 @@ static bool back_from(Thread* me, bool waited, ui::Cost was) {
     pc_menu_frame();
     pc_pose_frame();
     pc_ahead_frame();
+    pc_wardrobe_frame();
     pc_tick_frame();
     vicehook_frame();
     const bool in = thread_enter(me);
@@ -491,8 +523,13 @@ bool thread_yield(uint32_t ms) {
     if (me != g_painter && me != thread_game()) g_share.frame(host_ms(), real_us()), g_share.worked(worked);
     me->heavy = worked >= FrameShare::kHeavy;
     const ui::Cost was = count_stops();
-    const bool waited = host_wait(ms) && stand_aside(me);
-    return back_from(me, waited, was);
+    const uint32_t ran = who();
+    who_set(0);
+    bool waited = host_wait(ms) && stand_aside(me);
+    while (waited && me->held && !me->ends) waited = host_wait(0);
+    waited = back_from(me, waited, was), who_set(ran);
+    if (me->ends && !me->done && me != thread_game()) thread_exit(me->exit_code);
+    return waited;
 }
 
 bool thread_visit(uint32_t wait_ms, void (*work)(void*), void* user) {
@@ -529,8 +566,10 @@ bool thread_pause(bool (*ready)(void*), void* user, uint32_t ms) {
     const uint64_t used = real_us() - g_entered;
     if (me != thread_game() && used < thread_turn_us() / 2 && me->nap.paid(ms)) {
         const ui::Cost was = count_stops();
+        const uint32_t ran = who();
+        who_set(0);
         const bool waited = host_wait_turn();
-        back_from(me, waited, was);
+        back_from(me, waited, was), who_set(ran);
         g_entered -= used;
         return ready(user);
     }

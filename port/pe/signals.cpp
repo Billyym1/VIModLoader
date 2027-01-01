@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "except.h"
+#include "guard.h"
 #include "thread.h"
 #include "win.h"
 #include "../../host/core/native_bridge.h"
@@ -91,6 +92,18 @@ const Module* mod_at(uint64_t v) {
     const Module* const m = module_at(reinterpret_cast<const void*>(v));
     return m && m->image ? m : nullptr;
 }
+void blame(int sig, uint64_t rip, uint64_t sp) {
+    const uint32_t ran = who();
+    uint32_t mod = guard_at(rip);
+    const char* how = "";
+    for (int i = 0; !mod && ran && sp && i < kStackWords; i++)
+        if (guard_returns(load(reinterpret_cast<const uint8_t*>(sp + static_cast<uint64_t>(i) * 8)), &mod)) how = ", en una llamada suya";
+    if (!mod && ran) mod = ran & 0xff, how = ", en su turno";
+    char line[sizeof(VpGuard::note)];
+    snprintf(line, sizeof line, "senal %d%s", sig, how);
+    guard_note(mod, line);
+    if (mod) logf("[cierre] es de %s%s", who_mod(mod)->file, how);
+}
 void note(int sig, const SigInfo* info, const FaultRegs& r) {
     const Module* const mod = mod_at(r.rip);
     const char* const who = mod ? mod->name : whose(r.rip);
@@ -101,7 +114,9 @@ void note(int sig, const SigInfo* info, const FaultRegs& r) {
         logf("[cierre] r%d-%d: %#llx %#llx %#llx %#llx", i, i + 3, static_cast<unsigned long long>(r.reg[i]), static_cast<unsigned long long>(r.reg[i + 1]), static_cast<unsigned long long>(r.reg[i + 2]),
              static_cast<unsigned long long>(r.reg[i + 3]));
     const uint64_t sp = r.reg[kRsp];
-    if (sp < kLowest || sp >> 47 || sp & 7) return;
+    const bool stack = sp >= kLowest && !(sp >> 47) && !(sp & 7);
+    blame(sig, r.rip, stack ? sp : 0);
+    if (!stack) return;
     char line[256];
     for (int i = 0; i < kRawWords; i += kPerLine) {
         int n = 0;

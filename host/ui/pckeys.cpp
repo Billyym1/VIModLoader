@@ -30,11 +30,21 @@ uint32_t g_before, g_since;
 uint32_t g_mine;
 bool g_holding, g_used;
 
+static_assert(kPcKeyCount == KeyMap::kCount + 1, "la ultima, la H, no se cambia");
+uint64_t g_map = KeyMap().pack();
+KeyMap g_gesture;
+uint32_t button_of(const KeyMap& m, int i) { return i == kPcKeyCount - 1 ? kKeys[i].button : m.slot[i] ? kKeys[m.slot[i] - 1].button : 0; }
 uint16_t keys_of(uint32_t buttons) {
     uint16_t keys = 0;
     for (int i = 0; i < kPcKeyCount; i++)
-        if (buttons & kKeys[i].button) keys = static_cast<uint16_t>(keys | 1u << i);
+        if (buttons & button_of(g_gesture, i)) keys = static_cast<uint16_t>(keys | 1u << i);
     return keys;
+}
+uint16_t slots_of(uint32_t buttons) {
+    uint16_t slots = 0;
+    for (unsigned i = 0; i < KeyMap::kCount; i++)
+        if (buttons & kKeys[i].button) slots = static_cast<uint16_t>(slots | 1u << i);
+    return slots;
 }
 
 bool part_of_word(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c & 0x80) || c == '_'; }
@@ -76,7 +86,16 @@ const PcKey* key_at(const char* s, size_t at) {
 
 }
 
-const PcKey& pckey(int i) { return kKeys[i]; }
+KeyMap pckeys_map() { return KeyMap::unpack(__atomic_load_n(&g_map, __ATOMIC_ACQUIRE)); }
+void pckeys_apply(const KeyMap& map) { __atomic_store_n(&g_map, map.pack(), __ATOMIC_RELEASE); }
+const PcKey& pckey_usual(int i) { return kKeys[i]; }
+PcKey pckey(int i) {
+    const KeyMap map = pckeys_map();
+    PcKey key = kKeys[i];
+    key.button = button_of(map, i);
+    if (i < kPcKeyCount - 1) key.shown = map.slot[i] ? kKeys[map.slot[i] - 1].shown : kKeys[i].name;
+    return key;
+}
 int pckey_index(uint32_t vk) {
     for (int i = 0; i < kPcKeyCount; i++)
         if (kKeys[i].vk == vk) return i;
@@ -88,6 +107,7 @@ PcKeysFrame pckeys_frame(uint32_t now, uint32_t ms) {
     const uint32_t fresh = now & ~g_before, gone = g_mine & ~now;
     g_before = now;
     PcKeysFrame out{};
+    if (!g_holding && !g_mine) g_gesture = pckeys_map();
     if (fresh & kPadPanel) g_holding = true, g_used = false, g_since = ms;
     if (g_holding && !(now & kPadPanel)) {
         g_holding = false;
@@ -96,11 +116,13 @@ PcKeysFrame pckeys_frame(uint32_t now, uint32_t ms) {
     if (g_holding) {
         const uint32_t with = fresh & kAll;
         out.down = keys_of(with);
+        out.slots_down = slots_of(with);
         g_mine |= with;
         if (with) g_used = true;
         out.panel = !g_used && ms - g_since >= kLongMs;
     }
     out.up = keys_of(gone);
+    out.slots_up = slots_of(gone), out.map = g_gesture;
     g_mine &= ~gone;
     out.hide = kPadPanel | g_mine | (g_holding ? kAll & ~now : 0);
     out.take = (now & kPadPanel) | g_mine;
@@ -133,7 +155,7 @@ const char* pckeys_text(const char* s, char* out, size_t room, bool symbols) {
         const PcKey* const key = named ? named : letter_at(s, at);
         const PadWord* const pad = key ? nullptr : padword_at(s, at, symbols);
         const PcWord pc = key || pad ? PcWord{nullptr, 0} : pcword_at(s, at, symbols);
-        const char* const from = key ? key->shown : pad ? (symbols ? pad->symbol : pad->word) : pc.text ? pc.text : s + at;
+        const char* const from = key ? pckey(static_cast<int>(key - kKeys)).shown : pad ? (symbols ? pad->symbol : pad->word) : pc.text ? pc.text : s + at;
         const size_t len = key || pad || pc.text ? strlen(from) : 1;
         const size_t gone = named ? strlen(key->name) : pad ? strlen(pad->xbox) : pc.text ? pc.gone : 1;
         if (n + len >= room) return s;

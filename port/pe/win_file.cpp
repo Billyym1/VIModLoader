@@ -1,8 +1,13 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #include <stdlib.h>
+
+#include <initializer_list>
 
 #include "gamestore.h"
 #include "host_api.h"
+#include "vicehook.h"
 #include "win_files.h"
+#include "win_seek.h"
 #include "win_hid.h"
 
 namespace vp {
@@ -19,12 +24,13 @@ struct File : Object {
     char path[kVfsName];
     uint64_t at;
     bool folder, append, asset;
-    bool rewrites;
+    bool rewrites, nowhere;
     char* window;
     uint64_t window_at, window_size;
-    bool locked, alone;
+    bool locked, alone, temporary;
     uint64_t from, to;
     File* next;
+    Tied tie;
 };
 File* g_open;
 
@@ -46,6 +52,7 @@ void close_file(Object* o) {
         if (*p == f) { *p = f->next; break; }
     settle(f);
     free(f->window);
+    if (f->temporary) vfs_remove(f->path);
 }
 struct Keep {
     File* f;
@@ -53,10 +60,23 @@ struct Keep {
     ~Keep() { if (--f->refs == 0) close_file(f), free(f); }
 };
 
-void* CreateFileW(const wchar_t* name, uint32_t access, uint32_t, void*, uint32_t how, uint32_t, void*) {
+bool is_device(const wchar_t* s, const char* name) {
+    if (!s) return false;
+    if (s[0] == '\\' && s[1] == '\\' && (s[2] == '.' || s[2] == '?') && s[3] == '\\') s += 4;
+    for (; *name; s++, name++) if ((*s >= 'a' && *s <= 'z' ? *s - 32 : *s) != *name) return false;
+    return !*s;
+}
+void* CreateFileW(const wchar_t* name, uint32_t access, uint32_t, void*, uint32_t how, uint32_t flags, void*) {
+    constexpr uint32_t kDeletesItself = 0x04000000;
     void* const bad = reinterpret_cast<void*>(kBadHandle);
-    if (hid_is_path(name)) return hid_open();
     char path[kVfsName];
+    if (hid_is_path(name)) return hid_open(nullptr);
+    const bool out = is_device(name, "CONOUT$"), con = is_device(name, "CON");
+    if (void* const h = out || con || is_device(name, "CONIN$") ? console_open(out || (con && access & kWrite)) : bad; h != bad) return h ? h : bad;
+    if (is_device(name, "NUL")) {
+        File* const f = make_object<File>(Kind::File);
+        return f ? f->nowhere = true, set_error(kErrNone), handle_of(f) : (set_error(kErrAccess), bad);
+    }
     if (!to_local(name, path)) return bad;
     const uint32_t what = attributes_of(path);
     const bool there = what != kNoAttributes, folder = there && (what & kAttrDir), empties = how == kCreateAlways || how == kTruncate;
@@ -77,9 +97,13 @@ void* CreateFileW(const wchar_t* name, uint32_t access, uint32_t, void*, uint32_
     }
     f->folder = folder;
     f->asset = !folder && there && !empties && !stored;
-    f->append = (access & kAppendData) && !(access & (kWriteData | kWrite));
+    f->append = (access & kAppendData) && !(access & (kWriteData | kWrite)), f->temporary = flags & kDeletesItself;
     set_error(there && (how == kOpenAlways || how == kCreateAlways) ? kErrAlreadyExists : kErrNone);
     return handle_of(f);
+}
+
+VP_MS void* create_file(const wchar_t* name, uint32_t access, uint32_t share, void* security, uint32_t how, uint32_t flags, void* like) {
+    return hid_is_path(name) ? hid_open(__builtin_return_address(0)) : CreateFileW(name, access, share, security, how, flags, like);
 }
 
 bool stat_open(const char* path, VfsStat* s) {
@@ -90,7 +114,7 @@ bool stat_open(const char* path, VfsStat* s) {
 int64_t read_whole(int file, uint64_t at, void* out, uint64_t n) { return gamestore_has(file) ? gamestore_read(file, at, out, n) : disk_read(file, at, out, n); }
 
 bool contents(const File* f, VfsStat* s) {
-    if (f->asset) logf("[pe] el mod lee por su cuenta una imagen del paquete: %s", f->path);
+    if (f->asset) logf("[pe] the mod reads a picture of the package by itself: %s", f->path);
     return !f->folder && !f->asset && stat_open(f->path, s);
 }
 
@@ -110,7 +134,8 @@ int64_t read_disk(File* f, int file, uint64_t at, void* out, uint64_t n) {
 uint32_t read_file(void* h, void* out, uint32_t n, const uint64_t* where, uint64_t* got) {
     File* const f = handle_as<File>(h, Kind::File);
     *got = 0;
-    if (!f) return kStatusBadHandle;
+    if (!f) return handle_as<Object>(h, Kind::Console) && console_wait(kForever) ? kStatusOk : kStatusBadHandle;
+    if (f->nowhere) return kStatusEnd;
     VfsStat s;
     if (!contents(f, &s)) return kStatusFailed;
     const uint64_t at = where ? *where : f->at, left = at < s.size ? s.size - at : 0, take = n < left ? n : left;
@@ -129,7 +154,9 @@ uint32_t read_file(void* h, void* out, uint32_t n, const uint64_t* where, uint64
 uint32_t write_file(void* h, const void* in, uint32_t n, const uint64_t* where, uint64_t* got) {
     File* const f = handle_as<File>(h, Kind::File);
     *got = 0;
-    if (!f) return kStatusBadHandle;
+    static const auto say = reinterpret_cast<MsFn<int, void*, const void*, uint32_t, uint32_t*, void*>>(find_windows("WriteConsoleA"));
+    if (!f) return handle_as<Object>(h, Kind::Console) && say(h, in, n, nullptr, nullptr) ? *got = n, kStatusOk : kStatusBadHandle;
+    if (f->nowhere) return *got = n, kStatusOk;
     const Keep keep(f);
     VfsStat s;
     if (!contents(f, &s) || !vfs_bring(f->path)) return kStatusFailed;
@@ -148,22 +175,27 @@ uint32_t NtReadFile(void* h, void*, void*, void*, IoStatus* io, void* out, uint3
 uint32_t NtWriteFile(void* h, void*, void*, void*, IoStatus* io, const void* in, uint32_t n, const uint64_t* where, void*) {
     return io->status = write_file(h, in, n, where, &io->information), static_cast<uint32_t>(io->status);
 }
-struct Overlapped { uint64_t internal[2]; uint64_t offset; void* event; };
 uint32_t RtlNtStatusToDosError(uint32_t s) {
     constexpr uint32_t kErrEnd = 38;
     return s == kStatusOk ? kErrNone : s == kStatusEnd ? kErrEnd : s == kStatusBadHandle ? kErrBadHandle : s == kStatusDevice ? kErrDevice : kErrAccess;
 }
 int ReadFile(void* h, void* out, uint32_t n, uint32_t* done, Overlapped* o) {
     uint64_t got;
-    if (hid_read(h, out, n, &got)) return done ? (*done = static_cast<uint32_t>(got)) : 0, answer(true, kErrNone);
+    if (hid_read(h, out, n, &got)) {
+        if (done) *done = static_cast<uint32_t>(got);
+        if (o) io_completed(h, o, kStatusOk, static_cast<uint32_t>(got));
+        return answer(true, kErrNone);
+    }
     const uint32_t s = read_file(h, out, n, o ? &o->offset : nullptr, &got);
     if (done) *done = static_cast<uint32_t>(got);
+    if (o && s == kStatusOk) io_completed(h, o, s, static_cast<uint32_t>(got));
     return answer(s == kStatusOk || (s == kStatusEnd && !o), RtlNtStatusToDosError(s));
 }
 int WriteFile(void* h, const void* in, uint32_t n, uint32_t* done, Overlapped* o) {
     uint64_t got;
     const uint32_t s = write_file(h, in, n, o ? &o->offset : nullptr, &got);
     if (done) *done = static_cast<uint32_t>(got);
+    if (o && s == kStatusOk) io_completed(h, o, s, static_cast<uint32_t>(got));
     return answer(s == kStatusOk, s == kStatusBadHandle ? kErrBadHandle : kErrAccess);
 }
 uint64_t size_of(const File* f) {
@@ -178,7 +210,7 @@ int SetFilePointerEx(void* h, int64_t move, int64_t* now, uint32_t from) {
     File* const f = handle_as<File>(h, Kind::File);
     if (!f) return answer(false, kErrBadHandle);
     const int64_t at = move + static_cast<int64_t>(from == 0 ? 0 : from == 1 ? f->at : size_of(f));
-    if (at < 0) return answer(false, kErrBadParameter);
+    if (at < 0) return answer(false, kErrNegativeSeek);
     f->at = static_cast<uint64_t>(at);
     if (now) *now = at;
     return 1;
@@ -187,6 +219,18 @@ int GetFileSizeEx(void* h, int64_t* out) {
     const File* const f = handle_as<File>(h, Kind::File);
     if (f) *out = static_cast<int64_t>(size_of(f));
     return answer(f != nullptr, kErrBadHandle);
+}
+uint32_t SetFilePointer(void* h, int32_t low, int32_t* high, uint32_t from) {
+    int64_t now;
+    if (!SetFilePointerEx(h, high ? static_cast<int64_t>(static_cast<uint64_t>(static_cast<uint32_t>(*high)) << 32 | static_cast<uint32_t>(low)) : low, &now, from)) return ~0u;
+    if (high) *high = static_cast<int32_t>(now >> 32);
+    return set_error(kErrNone), static_cast<uint32_t>(now);
+}
+uint32_t GetFileSize(void* h, uint32_t* high) {
+    int64_t n;
+    if (!GetFileSizeEx(h, &n)) return ~0u;
+    if (high) *high = static_cast<uint32_t>(n >> 32);
+    return static_cast<uint32_t>(n);
 }
 int FlushFileBuffers(void* h) {
     if (File* const f = handle_as<File>(h, Kind::File)) settle(f);
@@ -221,7 +265,16 @@ int UnlockFileEx(void* h, uint32_t, uint32_t, uint32_t, void*) {
     f->locked = false;
     return answer(had, kErrNotLocked);
 }
-int SetFileTime(void*, const void*, const void*, const void*) { return 1; }
+int SetFileTime(void* h, const uint64_t*, const uint64_t*, const uint64_t* written) {
+    const File* const f = handle_as<File>(h, Kind::File);
+    return f ? answer(!written || f->nowhere || vfs_set_time(f->path, *written), kErrAccess) : answer(false, kErrBadHandle);
+}
+int GetFileTime(void* h, uint64_t* made, uint64_t* read, uint64_t* written) {
+    const File* const f = handle_as<File>(h, Kind::File);
+    if (!f) return answer(false, kErrBadHandle);
+    for (uint64_t* const to : {made, read, written}) if (to) *to = time_of(f);
+    return 1;
+}
 uint32_t GetFinalPathNameByHandleW(void* h, wchar_t* out, uint32_t cap, uint32_t flags) {
     constexpr uint32_t kOtherForms = 1 | 2 | 4;
     static const char kLong[] = "\\\\?\\";
@@ -237,7 +290,12 @@ uint32_t GetFinalPathNameByHandleW(void* h, wchar_t* out, uint32_t cap, uint32_t
     out[n] = 0;
     return set_error(kErrNone), n;
 }
-uint32_t GetFileType(void* h) { return handle_as<File>(h, Kind::File) ? 1 : 0; }
+uint32_t GetFileType(void* h) {
+    constexpr uint32_t kUnknown = 0, kDisk = 1, kDevice = 2;
+    const File* const f = handle_as<File>(h, Kind::File);
+    if (f || handle_as<Object>(h, Kind::Console)) return set_error(kErrNone), f && !f->nowhere ? kDisk : kDevice;
+    return set_error(kErrBadHandle), kUnknown;
+}
 
 struct __attribute__((packed)) FileInformation {
     uint32_t attributes;
@@ -290,7 +348,11 @@ int SetFileInformationByHandle(void* h, int what, const void* info, uint32_t) {
     constexpr int kBasic = 0, kRename = 3, kDelete = 4, kAllocation = 5, kEnd = 6, kDeleteEx = 21, kRenameEx = 22;
     File* const f = handle_as<File>(h, Kind::File);
     if (!f) return answer(false, kErrBadHandle);
-    if (what == kBasic) return 1;
+    if (what == kBasic) {
+        uint64_t times[4];
+        memcpy(times, info, sizeof times);
+        return !times[2] || times[2] >> 63 || SetFileTime(h, nullptr, nullptr, &times[2]);
+    }
     if (what == kRename || what == kRenameEx) return rename_to(f, static_cast<const uint8_t*>(info));
     if (what == kDelete || what == kDeleteEx) return answer(vfs_remove(f->path), kErrFileNotFound);
     if (what != kAllocation && what != kEnd) return answer(false, kErrNotSupported);
@@ -306,8 +368,8 @@ int SetEndOfFile(void* h) {
 }
 
 const Row kRows[] = {
-    VP_ROW(CreateFileW), VP_ROW(NtReadFile), VP_ROW(NtWriteFile), VP_ROW(ReadFile), VP_ROW(WriteFile), VP_ROW(RtlNtStatusToDosError),
-    VP_ROW(SetFilePointerEx), VP_ROW(GetFileSizeEx), VP_ROW(FlushFileBuffers), VP_ROW(LockFileEx), VP_ROW(UnlockFileEx), VP_ROW(SetFileTime),
+    VP_ROW_MS("CreateFileW", create_file), VP_ROW(NtReadFile), VP_ROW(NtWriteFile), VP_ROW(ReadFile), VP_ROW(WriteFile), VP_ROW(RtlNtStatusToDosError),
+    VP_ROW(SetFilePointerEx), VP_ROW(SetFilePointer), VP_ROW(GetFileSizeEx), VP_ROW(GetFileSize), VP_ROW(GetFileTime), VP_ROW(FlushFileBuffers), VP_ROW(LockFileEx), VP_ROW(UnlockFileEx), VP_ROW(SetFileTime),
     VP_ROW(GetFileType), VP_ROW(GetFileInformationByHandle), VP_ROW(GetFileInformationByHandleEx), VP_ROW(SetFileInformationByHandle),
     VP_ROW(SetEndOfFile), VP_ROW(GetFinalPathNameByHandleW),
 };
@@ -316,6 +378,11 @@ const Table kTable = table_of(kRows);
 }
 
 const Table* file_table() { return &kTable; }
+
+Tied* file_tie(void* h) {
+    File* const f = handle_as<File>(h, Kind::File);
+    return f ? &f->tie : nullptr;
+}
 
 bool file_path(void* h, char out[kVfsName]) {
     const File* const f = handle_as<File>(h, Kind::File);

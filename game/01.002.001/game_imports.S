@@ -353,4 +353,22 @@ sceImeDialogTerm:
 sceUserServiceGetInitialUser:
     movabsq $0xa7ea2d8, %r11
     jmpq *(%r11)
+    .globl scePadOpen
+    .hidden scePadOpen
+    .type scePadOpen, @function
+scePadOpen:
+    movabsq $0xa7ea778, %r11
+    jmpq *(%r11)
+    .globl scePadClose
+    .hidden scePadClose
+    .type scePadClose, @function
+scePadClose:
+    movabsq $0xa7ea798, %r11
+    jmpq *(%r11)
+    .globl sceUserServiceGetLoginUserIdList
+    .hidden sceUserServiceGetLoginUserIdList
+    .type sceUserServiceGetLoginUserIdList, @function
+sceUserServiceGetLoginUserIdList:
+    movabsq $0xa7ea5e8, %r11
+    jmpq *(%r11)
     .section .note.GNU-stack,"",@progbits

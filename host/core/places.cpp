@@ -45,4 +45,9 @@ const uint32_t* places_actions(uint32_t* count) {
     return *count ? reinterpret_cast<const uint32_t*>(g_game.actions) : nullptr;
 }
 
+uint64_t places_routes() {
+    const uint64_t routes = g_game.routes ? at<uint64_t>(g_game.routes) : 0;
+    return pointer(routes) ? routes : 0;
+}
+
 }

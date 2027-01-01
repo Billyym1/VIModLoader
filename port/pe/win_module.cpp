@@ -2,20 +2,24 @@
 // https://github.com/flashierpeak/VIModLoader
 #include "host_api.h"
 #include "pc_ahead.h"
+#include "pc_wardrobe.h"
 #include "pc_world.h"
 #include "pc_map.h"
 #include "pc_menu.h"
 #include "pc_pose.h"
+#include "pc_props.h"
 #include "pc_tick.h"
 #include "pc_weather.h"
 #include "pcimage.h"
 #include "vectored.h"
 #include "vise_core.h"
+#include "vise_menu.h"
 #include "win.h"
 #include "win_crt.h"
 #include "win_gdi.h"
 #include "win_sound.h"
 
+#include <initializer_list>
 #include <stdlib.h>
 
 namespace vp {
@@ -25,27 +29,6 @@ namespace {
 Module g_modules[kModules];
 int g_module_count;
 bool g_scripted[kModules];
-
-constexpr int kMissing = 256;
-constexpr size_t kStubSize = 24;
-struct Missing { const char *dll, *name; uint32_t calls; };
-Missing g_missing[kMissing];
-int g_missing_count;
-alignas(16) uint8_t g_stubs[kMissing][kStubSize];
-
-VP_MS uint64_t missing_called(uint32_t i) {
-    constexpr uint64_t kNotImplemented = 0xc0000002u;
-    Missing& m = g_missing[i];
-    if (m.calls++ == 0) logf("[pe] FALTA %s!%s: el mod la ha llamado", m.dll, m.name);
-    return !strncmp(m.name, "Nt", 2) ? kNotImplemented : 0;
-}
-
-void write_stub(uint8_t* at, uint32_t i) {
-    const uint64_t to = reinterpret_cast<uint64_t>(&missing_called);
-    const uint8_t code[11] = {0xb9, uint8_t(i), uint8_t(i >> 8), 0, 0, 0xff, 0x25, 0, 0, 0, 0};
-    memcpy(at, code, sizeof code);
-    memcpy(at + sizeof code, &to, sizeof to);
-}
 
 size_t stem(const char* name, const char** from) {
     for (const char* p = name; *p; p++)
@@ -75,7 +58,7 @@ void note_no_module(const char* name) {
     logf("[pe] el mod busca el modulo %s, que no esta", name);
 }
 bool hidden(const Module& m, const void* caller) {
-    if (m.table != vise_core_table() || !m.table) return false;
+    if (!m.table || (m.table != vise_core_table() && m.table != vise_menu_table())) return false;
     const Module* const who = module_at(caller);
     return who && who->image && !strncasecmp(who->path, "mods\\", 5) && !image_export(*who->image, "vise_plugin_init");
 }
@@ -228,6 +211,10 @@ uint32_t K32GetModuleBaseNameW(void*, void* handle, wchar_t* out, uint32_t cap) 
     return out[n] = 0, n;
 }
 
+uint32_t K32GetModuleFileNameExW(void*, void* handle, wchar_t* out, uint32_t cap) {
+    return out ? GetModuleFileNameW(handle, out, cap) : (set_error(kErrBadParameter), 0u);
+}
+
 bool in_pc_image(uint64_t p) { return pc_holds(p); }
 
 void note_pc_address(const char* what, uint64_t p, uint64_t n) {
@@ -247,6 +234,7 @@ int ReadProcessMemory(void*, const void* from, void* to, uint64_t n, uint64_t* g
     const uint64_t p = reinterpret_cast<uint64_t>(from);
     const bool ok = pc_read(p, to, n);
     if (!ok && in_pc_image(p)) note_pc_address("lectura", p, n);
+    if (g_pc_props_due) pc_props_read(p, n);
     if (got) *got = ok ? n : 0;
     return answer(ok, kPartialCopy);
 }
@@ -370,7 +358,7 @@ int VirtualProtect(void* p, uint64_t n, uint32_t protection, uint32_t* old) {
         if (old) *old = PAGE_EXECUTE_READ;
         return 1;
     }
-    if (pc_weather_opens(at, n) || pc_ahead_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
+    if (pc_weather_opens(at, n) || pc_ahead_opens(at, n) || pc_wardrobe_opens(at, n) || pc_menu_opens(at, n) || pc_pose_opens(at, n)) return old ? (*old = PAGE_EXECUTE_READ, 1) : 1;
     if (in_pc_image(at)) return note_pc_address("permisos", at, n), answer(false, kErrAccess);
     if (!host_writable(at, n) || (no_execute(protection) && !module_at(p))) return answer(false, kErrAccess);
     if (old) *old = PAGE_READWRITE;
@@ -390,6 +378,7 @@ const Row kRows[] = {
     ROW_MS(LoadLibraryA), ROW_MS(LoadLibraryW), ROW_MS(LoadLibraryExW), ROW_MS(LoadLibraryExA), VP_ROW(FreeLibrary), VP_ROW(DisableThreadLibraryCalls),
     VP_ROW(GetProcAddress), VP_ROW(GetModuleFileNameW), VP_ROW(GetModuleFileNameA), ROW_MS(K32EnumProcessModules), {"EnumProcessModules", reinterpret_cast<void*>(&K32EnumProcessModules)},
     VP_ROW(K32GetModuleInformation), VP_ROW_AS("GetModuleInformation", K32GetModuleInformation), VP_ROW(K32GetModuleBaseNameW), VP_ROW_AS("GetModuleBaseNameW", K32GetModuleBaseNameW),
+    VP_ROW(K32GetModuleFileNameExW), VP_ROW_AS("GetModuleFileNameExW", K32GetModuleFileNameExW),
     VP_ROW(CreateToolhelp32Snapshot), ROW_MS(Module32FirstW),
     ROW_MS(Module32NextW), VP_ROW(ReadProcessMemory), VP_ROW(WriteProcessMemory), VP_ROW(VirtualQuery), VP_ROW(NtQueryVirtualMemory),
     VP_ROW(K32QueryWorkingSetEx), VP_ROW_AS("QueryWorkingSetEx", K32QueryWorkingSetEx),
@@ -444,16 +433,22 @@ void* find_row(const Table& t, const char* name) {
 
 template <typename Fn>
 void* each_windows(Fn fn) {
-    static const Table* const kTables[] = {sync_table(), file_table(), module_table(), kernel_table(),
-                                           except_table(), vectored_table(), crt_table(), misc_table(), text_table(),
-                                           window_table(), input_table(), gdi_table(), gdiplus_table(), gdiplus_text_table(),
-                                           path_table(), shell_table(), stdio_table(), crt_text_table(), crt_file_table(), crt_time_table(), locale_table(), ini_table(), resource_table(), map_table(), hash_table(), sound_table(), xaudio_table(), env_table(), outside_table(), once_table(), absent_table()};
+    static const Table* const kTables[] = {once_table(), fiber_table(), sync_table(), pool_table(), file_table(), async_table(), module_table(), kernel_table(), env_table(), message_table(), console_table(),
+                                           except_table(), vectored_table(), crt_table(), crt_text_table(), crt_math_table(), crt_bytes_table(), crt_complex_table(), conio_table(), stream_table(), vcruntime_table(), msvcrt_table(),
+                                           misc_table(), text_table(), window_table(), input_table(), gdi_table(), gdiplus_table(), gdiplus_text_table(), gdi_text_table(),
+                                           path_table(), shell_table(), stdio_table(), locale_table(), ini_table(), resource_table(), map_table(), hash_table(), sound_table(), xaudio_table(), outside_table(),
+                                           missing_table(), small_table(), format_table(), facts_table(), more_table(), ansi_table(), absent_table(), refused_table()};
     for (const Table* t : kTables)
         if (void* const found = fn(*t)) return found;
     return nullptr;
 }
 void* find_windows(const char* name) {
-    return each_windows([name](const Table& t) { return find_row(t, name); });
+    char wide[64];
+    if (void* const fn = each_windows([name](const Table& t) { return find_row(t, name); })) return fn;
+    if (ansi_same(name, wide)) return each_windows([&wide](const Table& t) { return find_row(t, wide); });
+    for (const char* const before : {"_o_", "__crt", "__vcrt_"})
+        if (const size_t n = strlen(before); !strncmp(name, before, n)) return find_windows(name + n);
+    return crt_twin(name);
 }
 bool is_windows(const void* address) {
     return each_windows([address](const Table& t) -> void* {
@@ -461,16 +456,6 @@ bool is_windows(const void* address) {
             if (t.rows[i].fn == address) return t.rows[i].fn;
         return nullptr;
     }) != nullptr;
-}
-
-void* missing_stub(const char* dll, const char* name) {
-    for (int i = 0; i < g_missing_count; i++)
-        if (!strcmp(g_missing[i].name, name)) return g_stubs[i];
-    if (g_missing_count == kMissing) return nullptr;
-    const int i = g_missing_count++;
-    g_missing[i] = {dll, name, 0};
-    write_stub(g_stubs[i], static_cast<uint32_t>(i));
-    return g_stubs[i];
 }
 
 void note_absent(const char* module, const char* name) {
@@ -486,6 +471,7 @@ void note_absent(const char* module, const char* name) {
 }
 
 void* resolve_import(const char* dll, const char* name, uint32_t ordinal) {
+    if (!name) name = name_of_number(dll, ordinal);
     if (!name) {
         logf("[pe] import por numero: %s #%u", dll, ordinal);
         return missing_stub(dll, "(por numero)");

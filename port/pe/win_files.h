@@ -12,6 +12,10 @@ inline uint64_t shown_time(uint64_t t) { return t ? t : kSomeTime; }
 
 bool to_local(const wchar_t* w, char out[kVfsName]);
 bool file_path(void* h, char out[kVfsName]);
+struct Overlapped { uint64_t status, bytes, offset; void* event; };
+struct Tied { void* port; uint64_t key; };
+Tied* file_tie(void* h);
+void io_completed(void* h, Overlapped* o, uint32_t status, uint32_t bytes);
 uint32_t attributes_of(const char* path);
 
 }

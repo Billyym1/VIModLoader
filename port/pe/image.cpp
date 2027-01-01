@@ -202,6 +202,16 @@ Status image_adopt(uint8_t* base, size_t size, Resolve resolve, Image* out) {
     return finish_image(base, size, h, m, resolve, out);
 }
 
+const FunctionRow* function_at(const Image& m, uint64_t pc) {
+    const uint32_t at = static_cast<uint32_t>(pc - reinterpret_cast<uint64_t>(m.base));
+    uint32_t lo = 0, hi = m.function_count;
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2;
+        if (m.functions[mid].end <= at) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < m.function_count && m.functions[lo].begin <= at ? &m.functions[lo] : nullptr;
+}
 void* image_export(const Image& m, const char* name) {
     const uint32_t* const e = m.exports_size ? inside<uint32_t>(m, m.exports_at, kExportSize / 4) : nullptr;
     if (!e) return nullptr;

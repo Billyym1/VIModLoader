@@ -96,10 +96,11 @@ uint32_t BCryptGenRandom(void*, uint8_t* out, uint32_t n, uint32_t) {
     static const auto fill = reinterpret_cast<MsFn<int, uint8_t*, uint64_t>>(find_windows("ProcessPrng"));
     return fill(out, n) ? kOk : kNoHash;
 }
+uint8_t SystemFunction036(uint8_t* out, uint32_t n) { return BCryptGenRandom(nullptr, out, n, 0) == 0; }
 
 const Row kRows[] = {
     VP_ROW(BCryptOpenAlgorithmProvider), VP_ROW(BCryptCloseAlgorithmProvider), VP_ROW(BCryptCreateHash), VP_ROW(BCryptHashData), VP_ROW(BCryptFinishHash),
-    VP_ROW(BCryptDestroyHash), VP_ROW(BCryptHash), VP_ROW(BCryptGetProperty), VP_ROW(BCryptGenRandom),
+    VP_ROW(BCryptDestroyHash), VP_ROW(BCryptHash), VP_ROW(BCryptGetProperty), VP_ROW(BCryptGenRandom), VP_ROW(SystemFunction036),
 };
 const Table kTable = table_of(kRows);
 

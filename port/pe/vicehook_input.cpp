@@ -1,6 +1,9 @@
 #include "../../host/ui/keyask.h"
 #include "gone.h"
+#include "guard.h"
+#include "mod_input.h"
 #include "vicehook.h"
+#include "vise_core.h"
 
 extern "C" {
 void keyboardHandlerRegister(void* fn);
@@ -18,7 +21,12 @@ KeyFn g_keys[kKeyFns];
 void on_key(uint32_t key, uint16_t repeats, uint8_t scan, int extended, int alt, int was_down, int is_up) {
     for (KeyFn f : g_keys) {
         if (!f || (!is_up && input_withheld(reinterpret_cast<const void*>(f)))) continue;
-        if (thread_enter(thread_game())) f(key, repeats, scan, extended, alt, was_down, is_up);
+        const void* const who = reinterpret_cast<const void*>(f);
+        const bool shares = who == vise_key_teller();
+        const uint32_t its = shares ? key : modkeys::told(mod_asking(who), key, is_up);
+        if (!its && !shares) continue;
+        const Inside in(guard_at(f), VP_DOES_KEY);
+        if (thread_enter(thread_game())) f(its, repeats, scan, extended, alt, was_down, is_up);
     }
 }
 void keys_add(KeyFn fn) {
@@ -87,6 +95,7 @@ int input_claim(void* module, const char* owner, const int* keys, int count, con
     if (n == 1) host_key_claim(c.keys[0]);
     const Module* const m = module_at(module);
     c.base = m ? m->base : nullptr;
+    for (int i = 0; m && i < n; i++) modkeys::claimed(modkeys::of_module(m->name), c.keys[i]);
     c.id = ++g_claim_id;
     c.owner = keep_text(owner && *owner ? owner : m ? m->name : "a plugin"), c.label = keep_text(label && *label ? label : "(no label)");
     g_claims[g_claim_count++] = c;
@@ -190,7 +199,12 @@ char letter_of(uint32_t vk) {
 }
 constexpr size_t kPadBytes = 12;
 VP_MS int pad_state(void* out) {
-    if (!out || !tick_thread() || !input_withheld(__builtin_return_address(0))) return ::getPadState(out);
+    const void* const from = __builtin_return_address(0);
+    if (!out || !tick_thread() || !input_withheld(from)) {
+        const int there = ::getPadState(out);
+        if (there) modkeys::pad_state(mod_asking(from), out);
+        return there;
+    }
     memset(out, 0, kPadBytes);
     return 1;
 }

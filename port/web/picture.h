@@ -26,6 +26,7 @@ bool pictures_busy();
 void pictures_drop();
 
 bool picture_size(const std::string& file, int* w, int* h);
+size_t picture_room(const std::string& file);
 uint32_t* picture_decode(const std::string& file, int* w, int* h, void (*rest)());
 void picture_shrink(const uint32_t* px, int w, int h, uint32_t* out, int side);
 

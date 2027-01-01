@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "../../host/core/world.h"
+#include "../win32/pcimage.h"
 #include "pc_money.h"
 
 namespace vp {
@@ -16,12 +17,17 @@ constexpr uint32_t kPcWeather = 0xAB46140;
 constexpr uint32_t kPcPersonNode = 0x7F0;
 constexpr uint32_t kPcOutfitBuilt = 0x384FD20;
 
+constexpr uint32_t kPcPersonTableSize = 0x100, kPcPersonTable = kPcRealSize - kPcPersonTableSize;
+
 void pc_world_install(uint64_t image);
 uint64_t pc_world_ped(const uint64_t* who);
 bool pc_world_who(uint64_t object, WorldRef* who);
 uint64_t pc_world_keep(const WorldRef& who);
+uint64_t pc_world_seen(const WorldRef& who);
+bool pc_world_numbered(uint32_t number, WorldRef* who);
 uint64_t pc_world_player(uint32_t* number);
 uint64_t pc_world_ped_pool();
+int pc_world_drawn(uint64_t* out, int most);
 uint64_t pc_world_call(PcCall which);
 void pc_world_look(uint64_t from, uint64_t end);
 void pc_world_read(uint64_t from, void* to, uint64_t n);

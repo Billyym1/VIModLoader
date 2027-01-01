@@ -2,6 +2,7 @@
 #include "../../host/ui/decor.h"
 #include "../../host/ui/pad.h"
 #include "labels.h"
+#include "langpack.h"
 #include "thread.h"
 #include "vicehook.h"
 #include "vicehook_hud.h"
@@ -277,8 +278,10 @@ void centred(const Message& m) {
     text_drawn(head, x + 0.02f, y, w - 0.04f, size * 1.3f, style(size, kGold, 1, kFitShrink));
     if (under) text_drawn(under, x + 0.02f, y + size * 1.3f, w - 0.04f, text + 0.008f, style(line, kWhite, 1, kFitShrink));
 }
+void tell_pack(const char* line) { hud_notice(Notice::Toast, {"VIModLoader", line, -1}, 10000); }
 void every_frame() {
     labels_frame();
+    langpack_frame(&host_log, &tell_pack);
     const uint32_t now = host_ms(), pad = host_pad(), fresh = pad & ~g_was;
     g_was = pad;
     float left = 0.04f, low = 0.93f;

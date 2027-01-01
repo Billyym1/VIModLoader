@@ -1,4 +1,5 @@
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 #include "pc_camera.h"
 #include "pc_map.h"
@@ -51,6 +52,7 @@ void run_script() {
     Main const main = g_mains[g_next++ % kScripts];
     if (!thread_enter(thread_game())) return;
     slot_runs(reinterpret_cast<const void*>(main));
+    const Inside in(guard_at(main), VP_DOES_SCRIPT);
     pc_tick_busy(reinterpret_cast<const void*>(main), 1);
     main();
     pc_tick_busy(reinterpret_cast<const void*>(main), -1);
@@ -87,6 +89,7 @@ struct Subscriber { EventFn fn; void* ctx; int id; };
 Subscriber g_subscribers[kEventSubscribers];
 void on_event(const char* name, const char* json, void* at) {
     const Subscriber& s = *static_cast<const Subscriber*>(at);
+    const Inside in(guard_at(s.fn), VP_DOES_EVENT);
     if (s.fn && thread_enter(thread_game())) s.fn(name, json, s.ctx);
 }
 int event_subscribe(void* module, const char* name, EventFn fn, void* ctx) {
@@ -136,7 +139,7 @@ const Row kRows[] = {
 const Family kBaseFamily = {table_of(kRows), nullptr, nullptr};
 const Family* const kFamilies[] = {&kBaseFamily, &kInputFamily, &kAboutFamily, &kMenuFamily, &kDrawFamily, &kWorldFamily, &kItemsFamily,
                                    &kPedFamily, &kCarFamily, &kMapFamily, &kStateFamily, &kHudFamily, &kFieldFamily, &kSoundFamily, &kConfigFamily, &kRayFamily,
-                                   &kPoseFamily, &kAbsentFamily};
+                                   &kPoseFamily, &kRadioFamily, &kRowsFamily, &kPictureFamily, &kCatalogFamily, &kPhoneFamily, &kCaptureFamily, &kHookFamily, &kAbsentFamily};
 constexpr int kMostRows = 400;
 Row g_rows[kMostRows];
 Table g_table;

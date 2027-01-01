@@ -73,6 +73,17 @@ void* heap_take(size_t n) {
     return nullptr;
 }
 
+bool heap_fits(uint64_t n, uint64_t first, uint64_t spare) {
+    const Heap* const h = known(0);
+    if (!h || h->free < first + spare) return false;
+    for (int i = 1; i < kHeaps; i++) {
+        const Heap* const other = known(i);
+        const uint64_t room = other ? to_spare(i, other) : 0;
+        if (room >= n && room - n >= h->free) return true;
+    }
+    return h->free - first - spare >= n;
+}
+
 bool heap_give(void* p) {
     const uint64_t at = reinterpret_cast<uint64_t>(p);
     for (int i = 1; i < kHeaps; i++) {

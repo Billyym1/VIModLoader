@@ -8,9 +8,11 @@
 #include "folders.h"
 #include "fresh.h"
 #include "gone.h"
+#include "guard.h"
 #include "host_api.h"
 #include "host_tables.h"
 #include "labels.h"
+#include "langpack.h"
 #include "pc_code.h"
 #include "pc_script.h"
 #include "pcimage.h"
@@ -18,13 +20,14 @@
 #include "vfs.h"
 #include "vfs_disk.h"
 #include "vise_core.h"
+#include "vise_menu.h"
 #include "win.h"
 
 namespace vp {
 namespace pe {
 namespace {
 
-constexpr int kDlls = 16;
+constexpr int kDlls = kDllsMost;
 constexpr uint32_t kProcessDetach = 0, kProcessAttach = 1, kPage = 0x1000;
 #ifndef VP_DLL_ROOM
 #define VP_DLL_ROOM 0x180000
@@ -40,6 +43,7 @@ const char* const kWindows[] = {"kernel32.dll", "kernelbase.dll", "ntdll.dll", "
                                  "advapi32.dll", "shell32.dll", "gdi32.dll", "xaudio2_9.dll", "xaudio2_8.dll"};
 constexpr int kWindowsCount = sizeof kWindows / sizeof kWindows[0];
 uint8_t g_bases[2 + kWindowsCount];
+static_assert(5 + kWindowsCount + kDlls <= kModules, "sitio para todos los modulos");
 int g_count;
 struct Outcome { char module[kVfsName]; const char* problem; } g_outcomes[kDlls + 8];
 int g_outcome_count;
@@ -80,10 +84,18 @@ void note_outcome(const char* path, const char* problem) {
 const char* load_it(const Candidate& c);
 bool is_vise(const Image& image) { return image_export(image, "vise_plugin_init"); }
 void vise_module() {
-    static uint8_t base;
-    if (!base) base = 1, module_add({"vise_core.dll", "vise_core.dll", &base, 1, nullptr, vise_core_table(), false});
+    static uint8_t base, menu;
+    if (base) return;
+    base = menu = 1;
+    module_add({"vise_core.dll", "vise_core.dll", &base, 1, nullptr, vise_core_table(), false});
+    module_add({"vise-menu.asi", "plugins\\vise-menu.asi", &menu, 1, nullptr, vise_menu_table(), false});
 }
 const char* start(const Image& image, const char* name);
+const char* start_as(uint32_t mod, const Image& image, const char* name) {
+    const Inside in(mod, VP_DOES_START);
+    const char* const problem = start(image, name);
+    return guard_state(mod, *problem ? VP_MOD_FAILED : VP_MOD_LOADED, problem), problem;
+}
 bool load(const Candidate& c) {
     const char* const problem = load_it(c);
     note_outcome(c.name, problem);
@@ -103,7 +115,7 @@ const char* load_it(const Candidate& c) {
         return logf("[pe] %s no carga: no caben mas modulos", name), "too many mods at once";
     g_count++;
     if (is_vise(image)) vise_module();
-    return start(image, name);
+    return start_as(guard_add(c.name, &image), image, name);
 }
 const char* start(const Image& image, const char* name) {
     if (!thread_enter(thread_game())) return logf("[pe] %s no arranca: no se puede poner gs:", name), "it cannot run on this console";
@@ -148,8 +160,8 @@ int loaded_as(const char* module) {
     return -1;
 }
 void forget_all(const Gone& g) {
-    vicehook_forget(g), input_forget(g), menu_forget(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), sound_forget(g), xaudio_forget(g);
-    once_forget(g), pc_tick_forget(g), pc_code_forget(g), pc_sites_forget(g);
+    vicehook_forget(g), hooks_forget(g), input_forget(g), menu_forget(g), vise_menu_forget(g), rows_forget(g), pictures_forget(g), radio_forget(g), shops_forget_mod(g), native_watch_forget(g), vectored_forget(g), windows_forget(g), sound_forget(g), xaudio_forget(g);
+    pool_forget(g), fibers_forget(g), crt_forget(g), async_forget(g), pc_tick_forget(g), pc_code_forget(g), pc_sites_forget(g);
 }
 bool unload(int i, const char* name) {
     constexpr int kTurns = 300;
@@ -159,6 +171,7 @@ bool unload(int i, const char* name) {
     while (!threads_stop(g))
         if (++turn == kTurns || !thread_yield(0)) return false;
     if (!thread_enter(thread_game())) return false;
+    const Inside in(guard_at(g.base), VP_DOES_START);
     logf("[pe] %s: se le avisa de que se descarga", name);
     if (image.entry) reinterpret_cast<MsFn<int, void*, uint32_t, void*>>(image.entry)(image.base, kProcessDetach, nullptr);
     for (void* const* call = image.tls_callbacks; call && *call; call++)
@@ -184,18 +197,23 @@ const char* put_again(int i, const VfsFile& f, const char* name, bool* stopped) 
     if (s != Status::Ok) image = {};
     module_change(module, {module->name, module->path, image.base, image.size, image.base ? &image : nullptr, nullptr, false});
     if (!threads_image_changed(&image)) return "not enough memory";
-    return s != Status::Ok ? problem_name(s) : start(image, name);
+    if (s != Status::Ok) return problem_name(s);
+    char path[kVfsName];
+    snprintf(path, sizeof path, "%s%s", kModsFolder, name);
+    return start_as(guard_add(path, &image), image, name);
 }
 
 }
 
 const char* load_problem(const char* module) {
+    if (const char* pack = langpack_problem(module)) return pack;
     for (int i = 0; i < g_outcome_count; i++) if (!strcasecmp(g_outcomes[i].module, module)) return g_outcomes[i].problem;
     return nullptr;
 }
 const char* reload_mod(const char* module, bool* changed) {
     char name[kVfsName];
     *changed = false;
+    if (ends_with(module, ".vilang")) return "it is a language pack. It changes when you close the game";
     if (snprintf(name, sizeof name, "%s%s", kModsFolder, module) >= static_cast<int>(sizeof name)) return "its name is too long";
     const int i = loaded_as(module);
     if (i >= 0 && !g_images[i].base) return "it could not be loaded before. Restart the game";
@@ -221,6 +239,7 @@ const char* reload_mod(const char* module, bool* changed) {
     return problem;
 }
 const char* unload_mod(const char* module) {
+    if (ends_with(module, ".vilang")) return "it is a language pack. It turns off when you close the game";
     const int i = loaded_as(module);
     if (i < 0) return "only the mods in the mods folder can be turned off now";
     if (!g_images[i].base || g_out[i]) return "";

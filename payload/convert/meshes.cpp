@@ -219,6 +219,8 @@ Why grow(Bytes* data, uint32_t sysinfo, uint32_t gfxinfo, uint32_t extra) {
 
 }
 
+Why pieces(const uint32_t* words, uint32_t n, uint32_t vertices, std::vector<uint32_t>* out) { return mended(words, n, vertices, {}, kMany, out); }
+
 Why meshes(Bytes& data, uint32_t sysinfo, uint32_t* gfxinfo, uint32_t* changed) {
     std::map<uint32_t, Words> fresh;
     std::map<uint32_t, Record> records;

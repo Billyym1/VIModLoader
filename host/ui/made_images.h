@@ -8,7 +8,7 @@ namespace vp {
 namespace ui {
 
 constexpr int kMadeFirst = 1 << 20;
-constexpr int kMadeMost = 64;
+constexpr int kMadeMost = 192;
 constexpr int kMadeWide = 512, kMadeHigh = 256, kMadeLargest = 8192;
 
 void made_memory(void* (*take)(size_t));

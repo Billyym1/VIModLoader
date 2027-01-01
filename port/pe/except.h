@@ -1,8 +1,11 @@
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 #include "abi.h"
+
+extern "C" __attribute__((visibility("hidden"))) int vp_pe_try_copy(void* to, const void* from, uint64_t n);
 
 namespace vp {
 namespace pe {
@@ -28,9 +31,14 @@ struct FaultRegs {
     uint64_t reg[16], rip;
     Xmm xmm[16];
 };
-constexpr uint32_t kAccessViolation = 0xc0000005u, kIllegal = 0xc000001du, kDivideByZero = 0xc0000094u, kBreakpoint = 0x80000003u;
+constexpr uint32_t kAccessViolation = 0xc0000005u, kIllegal = 0xc000001du, kDivideByZero = 0xc0000094u, kBreakpoint = 0x80000003u, kStackOverflow = 0xc00000fdu;
 
 bool fault_handle(uint32_t code, uint64_t address, bool writing, FaultRegs* r);
+inline bool try_copy(void* to, const void* from, uint64_t n) { return vp_pe_try_copy(to, from, n); }
+
+struct ExceptionThread { void *translator, *unexpected; int32_t unwinding; };
+ExceptionThread& exceptions_now();
+[[noreturn]] void end_program();
 
 }
 }

@@ -1,3 +1,4 @@
+// Based on ViceHook (MIT). See THIRD-PARTY.md.
 #pragma once
 #include <stdint.h>
 
@@ -31,6 +32,11 @@ uint32_t phone_last_focus();
 bool phone_open();
 uint32_t phone_home_focus();
 bool phone_tile_name(uint32_t id, char* out, int cap);
+
+constexpr uint32_t kPhoneReminders = 32;
+enum { kPhoneReminderText = 1, kPhoneReminderSocial, kPhoneReminderNews };
+struct PhoneReminder { uint32_t source, title, action; int32_t kind; };
+int phone_reminders(PhoneReminder* out, int cap);
 
 void phone_frame();
 

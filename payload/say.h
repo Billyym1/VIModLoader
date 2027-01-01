@@ -38,16 +38,17 @@ __attribute__((format(printf, 1, 2))) static int say(const char* format, ...) {
 
 struct Notice { char unknown[45], text[3075]; };
 int sceKernelSendNotificationRequest(int, struct Notice*, size_t, int);
-__attribute__((unused, format(printf, 1, 2))) static void notice(const char* format, ...) {
+__attribute__((unused, format(printf, 2, 3))) static void notice_if(int shown, const char* format, ...) {
     struct Notice n;
     va_list args;
     memset(&n, 0, sizeof n);
     va_start(args, format);
     vsnprintf(n.text, sizeof n.text, format, args);
     va_end(args);
-    say("aviso: %s\n", n.text);
-    sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
+    say("aviso%s: %s\n", shown ? "" : " (callado)", n.text);
+    if (shown) sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
 }
+#define notice(...) notice_if(1, __VA_ARGS__)
 #define printf say
 #else
 static void say_keep(void) {}

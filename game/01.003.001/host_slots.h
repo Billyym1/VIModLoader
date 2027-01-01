@@ -9,6 +9,9 @@
 #define VP_SLOT_sceImeDialogTerm 175401168ull
 #define VP_SLOT_sceUserServiceGetInitialUser 175399880ull
 #define VP_SLOT_sceKernelVirtualQuery 175401656ull
+#define VP_SLOT_scePadOpen 175401072ull
+#define VP_SLOT_scePadClose 175401104ull
+#define VP_SLOT_sceUserServiceGetLoginUserIdList 175400664ull
 #define VP_SLOT_sceAudioOutOpen 175400440ull
 #define VP_SLOT_sceAudioOutOutput 175400448ull
 #define VP_SLOT_scePthreadCreate 175401552ull

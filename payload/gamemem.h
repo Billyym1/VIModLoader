@@ -11,9 +11,7 @@
 #include <sys/user.h>
 #include <unistd.h>
 
-#ifndef GAME_SYSCTL
-#define GAME_SYSCTL sysctl
-#endif
+#include "gamelive.h"
 #define GAME_PAGE 0x4000ull
 #define MEM_CHUNK 0x10000u
 #define PROT_RW 3
@@ -60,6 +58,7 @@ static void mem_new_game(void) { g_tables_of = g_proven = 0; }
 static uint64_t page_tables(int pid) {
     static uint64_t tables;
     if (g_tables_of == pid) return tables;
+    if (game_gone(pid)) return 0;
     const intptr_t proc = kernel_get_proc(pid);
     uint64_t space = 0;
     if (!proc || kernel_copyout(proc + (intptr_t)KERNEL_OFFSET_PROC_P_VMSPACE, &space, 8) || !space ||
@@ -166,6 +165,7 @@ static int page_set_execute(int pid, uint64_t at, uint64_t size, int allowed) {
             return -1;
         }
         const uint8_t before = (uint8_t)(e >> 56), after = allowed ? before & (uint8_t)~NO_EXECUTE : before | NO_EXECUTE;
+        if (after != before && game_gone(pid)) return mem_new_game(), -1;
         if (after != before && kernel_copyin(&after, where + 7, 1)) return -1;
         at += whole - (at & (whole - 1));
     }
@@ -174,8 +174,10 @@ static int page_set_execute(int pid, uint64_t at, uint64_t size, int allowed) {
 }
 static int mem_write(int pid, uint64_t addr, const void* src, size_t n) {
     for (const uint8_t* p = src; n;) {
+        if (game_gone(pid)) return mem_new_game(), -1;
         const uint64_t page = addr & ~(GAME_PAGE - 1), inside = addr - page, physical = physical_page(pid, page);
         const size_t chunk = n > GAME_PAGE - inside ? GAME_PAGE - inside : n;
+        if (physical && game_gone(pid)) return mem_new_game(), -1;
         for (size_t at = 0; physical && at < chunk; at += CHECK_CHUNK)
             if (kernel_copyin(p + at, KERNEL_ADDRESS_DMAP_BASE + (intptr_t)(physical + inside + at), chunk - at > CHECK_CHUNK ? CHECK_CHUNK : chunk - at)) return -1;
         if (!physical) return -1;

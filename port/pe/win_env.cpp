@@ -1,88 +1,215 @@
-#include "win.h"
+// Partly from GoodLoader, by xS3Cx (GPL-3.0), itself made from VIModLoader 0.34. Modified in 2027. See THIRD-PARTY.md.
+#include <stdlib.h>
+
+#include "folders.h"
+#include "pc_facts.h"
+#include "win_crt.h"
+#include "win_files.h"
 
 namespace vp {
 namespace pe {
 namespace {
 
-constexpr int kVars = 32, kNameMax = 64, kValueMax = 512;
-struct Var { wchar_t name[kNameMax], value[kValueMax]; };
-Var g_vars[kVars];
+#define HOME "C:\\VicePort\\"
+const char* const kAtFirst[] = {
+    "ALLUSERSPROFILE=" HOME "user\\programdata", "APPDATA=" HOME "user\\appdata\\roaming", "CommonProgramFiles=C:\\Program Files\\Common Files", "COMPUTERNAME=GAMEPC", "ComSpec=C:\\Windows\\system32\\cmd.exe", "HOMEDRIVE=C:",
+    "HOMEPATH=\\VicePort\\user", "LOCALAPPDATA=" HOME "user\\appdata\\local", "NUMBER_OF_PROCESSORS=1", "OS=Windows_NT", "Path=C:\\Windows\\system32;C:\\Windows", "PATHEXT=.COM;.EXE;.BAT;.CMD", "PROCESSOR_ARCHITECTURE=AMD64",
+    "ProgramData=" HOME "user\\programdata", "ProgramFiles=C:\\Program Files", "ProgramFiles(x86)=C:\\Program Files (x86)", "PUBLIC=" HOME "user\\public", "SystemDrive=C:", "SystemRoot=C:\\Windows", "TEMP=" HOME "temp", "TMP=" HOME "temp",
+    "USERDOMAIN=GAMEPC", "USERNAME=user", "USERPROFILE=" HOME "user", "windir=C:\\Windows",
+};
+static_assert(kCores == 1 && kComputer[0] == 'G' && sizeof kComputer == 7, "NUMBER_OF_PROCESSORS and COMPUTERNAME say the same");
+char** g_list;
+wchar_t** g_wide_list;
+int g_count, g_room;
 
-wchar_t low(wchar_t c) { return c >= 'A' && c <= 'Z' ? static_cast<wchar_t>(c + 32) : c; }
-bool same(const wchar_t* a, const wchar_t* b) {
-    while (*a && low(*a) == low(*b)) a++, b++;
-    return low(*a) == low(*b);
+bool grow() {
+    if (g_count + 1 < g_room) return true;
+    const size_t n = static_cast<size_t>(g_room + 32), had = static_cast<size_t>(g_count + 1);
+    char** const more = static_cast<char**>(crt_alloc(n * sizeof *more));
+    wchar_t** const wide = static_cast<wchar_t**>(crt_alloc(n * sizeof *wide));
+    if (!more || !wide) return false;
+    if (g_list) memcpy(more, g_list, had * sizeof *more), memcpy(wide, g_wide_list, had * sizeof *wide);
+    g_list = more, g_wide_list = wide, g_room += 32;
+    return g_list[g_count] = nullptr, g_wide_list[g_count] = nullptr, true;
 }
-uint32_t length(const wchar_t* s) { uint32_t n = 0; while (s[n]) n++; return n; }
-Var* var_of(const wchar_t* name) {
-    if (!name || !*name) return nullptr;
-    for (Var& v : g_vars) if (same(v.name, name)) return &v;
-    return nullptr;
+bool put(int at, const char* name, size_t n, const char* value) {
+    const size_t k = strlen(value), all = n + k + 2;
+    char* const s = static_cast<char*>(crt_alloc(all));
+    wchar_t* const w = static_cast<wchar_t*>(crt_alloc(all * sizeof *w));
+    if (!s || !w || (at < 0 && !grow())) return crt_free(s), crt_free(w), false;
+    memcpy(s, name, n), s[n] = '=', memcpy(s + n + 1, value, k + 1), recode(s, all - 1, w, all);
+    if (at < 0) at = g_count++, g_list[g_count] = nullptr, g_wide_list[g_count] = nullptr;
+    return g_list[at] = s, g_wide_list[at] = w, true;
 }
+char** list() {
+    if (!g_list)
+        for (const char* const s : kAtFirst) { const char* const is = strchr(s, '='); put(-1, s, static_cast<size_t>(is - s), is + 1); }
+    return g_list;
+}
+int find(const char* name, size_t n) {
+    char** const all = list();
+    for (int i = 0; i < g_count; i++)
+        if (!strncasecmp(all[i], name, n) && all[i][n] == '=') return i;
+    return -1;
+}
+const char* value_of(const char* name) {
+    const size_t n = name ? strlen(name) : 0;
+    const int i = n ? find(name, n) : -1;
+    if (i < 0) return nullptr;
+    const char* const v = g_list[i] + n + 1;
+    char path[kVfsName];
+    if (!strncasecmp(v, HOME, sizeof HOME - 1) && folder_path(v + sizeof HOME - 1, path)) folder_add(path);
+    return v;
+}
+bool set(const char* name, const char* value) {
+    const size_t n = name ? strlen(name) : 0;
+    if (!n || strchr(name + 1, '=')) return false;
+    const int at = find(name, n);
+    if (value) return put(at, name, n, value);
+    if (at < 0) return true;
+    const size_t behind = static_cast<size_t>(g_count-- - at);
+    return memmove(&g_list[at], &g_list[at + 1], behind * sizeof *g_list), memmove(&g_wide_list[at], &g_wide_list[at + 1], behind * sizeof *g_wide_list), true;
+}
+struct Narrow {
+    char room[600], *s;
+    template <class C> explicit Narrow(const C* w) : s(nullptr) {
+        if (!w) return;
+        const size_t n = recode(w, length(w), room, sizeof room);
+        s = n < sizeof room ? room : static_cast<char*>(crt_alloc(n + 1));
+        if (s && s != room) recode(w, length(w), s, n + 1);
+    }
+    Narrow(const Narrow&) = delete;
+    Narrow& operator=(const Narrow&) = delete;
+    ~Narrow() { if (s != room) crt_free(s); }
+};
 
-int SetEnvironmentVariableW(const wchar_t* name, const wchar_t* value) {
-    if (!name || !*name || length(name) >= kNameMax) return answer(false, kErrBadParameter);
-    Var* v = var_of(name);
-    if (!value) return answer(v != nullptr, kErrEnvNotFound) && (*v = {}, true);
-    if (length(value) >= kValueMax) return answer(false, kErrNoMemory);
-    for (Var& one : g_vars) if (!v && !one.name[0]) v = &one;
-    if (!v) return answer(false, kErrNoMemory);
-    memcpy(v->name, name, (length(name) + 1) * sizeof *name), memcpy(v->value, value, (length(value) + 1) * sizeof *value);
-    return 1;
-}
-uint32_t GetEnvironmentVariableW(const wchar_t* name, wchar_t* out, uint32_t cap) {
-    const Var* const v = var_of(name);
+template <class C> uint32_t get_variable(const C* name, C* out, uint32_t cap) {
+    const Narrow n(name);
+    const char* const v = value_of(n.s);
     if (!v) return set_error(kErrEnvNotFound), 0;
-    const uint32_t n = length(v->value);
     set_error(kErrNone);
-    if (n >= cap || !out) return n + 1;
-    return memcpy(out, v->value, (n + 1) * sizeof *out), n;
+    const size_t need = recode(v, strlen(v), static_cast<C*>(nullptr), 0);
+    return static_cast<uint32_t>(out && need < cap ? recode(v, strlen(v), out, cap) : need + 1);
 }
-int SetEnvironmentVariableA(const char* name, const char* value) {
-    wchar_t wide[kNameMax], what[kValueMax];
-    if (!name || MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, kNameMax) <= 0) return answer(false, kErrBadParameter);
-    if (value && MultiByteToWideChar(CP_UTF8, 0, value, -1, what, kValueMax) <= 0) return answer(false, kErrNoMemory);
-    return SetEnvironmentVariableW(wide, value ? what : nullptr);
+template <class C> int set_variable(const C* name, const C* value) {
+    const Narrow n(name), v(value);
+    if (value && !v.s) return answer(false, kErrNoMemory);
+    if (!value && n.s && !value_of(n.s)) return answer(false, kErrEnvNotFound);
+    return answer(set(n.s, v.s), kErrBadParameter);
 }
-uint32_t GetEnvironmentVariableA(const char* name, char* out, uint32_t cap) {
-    wchar_t wide[kNameMax];
-    const Var* const v = name && MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, kNameMax) > 0 ? var_of(wide) : nullptr;
-    if (!v) return set_error(kErrEnvNotFound), 0;
-    const uint32_t whole = static_cast<uint32_t>(WideCharToMultiByte(CP_UTF8, 0, v->value, -1, nullptr, 0, nullptr, nullptr));
-    set_error(kErrNone);
-    if (whole > cap || !out) return whole;
-    return WideCharToMultiByte(CP_UTF8, 0, v->value, -1, out, static_cast<int>(cap), nullptr, nullptr), whole - 1;
+template <class C> uint32_t expand(const C* in, C* out, uint32_t cap) {
+    const Narrow text(in);
+    Out<C> o{out, out ? cap : 0, 0};
+    const auto put = [&](const char* s, size_t n) { for (size_t i = 0; i < n;) o.code(next_code(s, n, &i)); };
+    for (const char* s = text.s; s && *s;) {
+        const char* const end = *s == '%' ? strchr(s + 1, '%') : nullptr;
+        char name[128];
+        const size_t n = end ? static_cast<size_t>(end - s) - 1 : 0;
+        const char* v = nullptr;
+        if (n && n < sizeof name) memcpy(name, s + 1, n), name[n] = 0, v = value_of(name);
+        if (v) put(v, strlen(v)), s = end + 1;
+        else {
+            const char* const stop = strchr(s + 1, '%');
+            const size_t k = stop ? static_cast<size_t>(stop - s) : strlen(s);
+            put(s, k), s += k;
+        }
+    }
+    o.put(0);
+    if (out && cap && o.n > cap) out[cap - 1] = 0;
+    return static_cast<uint32_t>(o.n);
 }
+template <class C> C* whole_block() {
+    size_t n = 1;
+    for (char** p = list(); *p; p++) n += recode(*p, strlen(*p), static_cast<C*>(nullptr), 0) + 1;
+    C *const all = static_cast<C*>(crt_alloc((n + 1) * sizeof *all)), *at = all;
+    for (char** p = list(); all && *p; p++) at += recode(*p, strlen(*p), at, n) + 1;
+    return all ? at[0] = at[1] = 0, all : nullptr;
+}
+int free_block(void* p) { return crt_free(p), 1; }
 
-uint32_t put(const char* text, uint32_t whole, wchar_t* out) {
-    for (uint32_t i = 0; i < whole; i++) out[i] = static_cast<wchar_t>(text[i]);
-    return whole;
+char*** narrow_list() { return list(), &g_list; }
+wchar_t*** wide_list() { return list(), &g_wide_list; }
+char** narrow_start() { return list(); }
+wchar_t** wide_start() { return list(), g_wide_list; }
+char* c_getenv(const char* name) { return const_cast<char*>(value_of(name)); }
+wchar_t* c_wgetenv(const wchar_t* name) {
+    const Narrow n(name);
+    return value_of(n.s) ? g_wide_list[find(n.s, strlen(n.s))] + length(name) + 1 : nullptr;
 }
-uint32_t GetLogicalDriveStringsW(uint32_t cap, wchar_t* out) {
-    constexpr char kAll[] = "C:\\\0";
-    return cap >= sizeof kAll && out ? put(kAll, sizeof kAll, out) - 1 : static_cast<uint32_t>(sizeof kAll);
+template <class C> int variable_to(uint64_t* need, C* out, uint64_t cap, const C* name) {
+    if (!need || (!out && cap) || (out && !cap)) return crt_fail(kInvalid);
+    const Narrow n(name);
+    const char* const v = value_of(n.s);
+    if (out) *out = 0;
+    *need = v ? recode(v, strlen(v), static_cast<C*>(nullptr), 0) + 1 : 0;
+    if (!v || !cap) return 0;
+    if (*need > cap) return crt_fail(kOutOfRange);
+    return recode(v, strlen(v), out, cap), 0;
 }
-uint32_t QueryDosDeviceW(const wchar_t* name, wchar_t* out, uint32_t cap) {
-    constexpr char kDevice[] = "\\Device\\HarddiskVolume1\0";
-    if (!name || !same(name, L"C:")) return set_error(kErrFileNotFound), 0;
-    return cap >= sizeof kDevice && out ? put(kDevice, sizeof kDevice, out) : (set_error(kErrTooSmall), 0);
+template <class C> int variable_copy(C** out, uint64_t* count, const C* name) {
+    if (!out || !name) return crt_fail(kInvalid);
+    const Narrow n(name);
+    const char* const v = value_of(n.s);
+    const size_t need = v ? recode(v, strlen(v), static_cast<C*>(nullptr), 0) + 1 : 0;
+    if (count) *count = need;
+    *out = nullptr;
+    if (!v) return 0;
+    if (!(*out = static_cast<C*>(crt_alloc(need * sizeof(C))))) return kNoMemory;
+    return recode(v, strlen(v), *out, need), 0;
 }
+template <class C> int put_pair(const C* name, const C* value) {
+    const Narrow n(name), v(value);
+    return n.s && v.s && set(n.s, *v.s ? v.s : nullptr) ? 0 : crt_fail(kInvalid);
+}
+template <class C> int put_line(const C* line) {
+    const Narrow l(line);
+    char* const is = l.s && *l.s ? strchr(l.s + 1, '=') : nullptr;
+    if (!is) return crt_fail(kInvalid), -1;
+    *is = 0;
+    return set(l.s, is[1] ? is + 1 : nullptr) ? 0 : (crt_fail(kInvalid), -1);
+}
+template <class C> int search_to(const C* file, const C* variable, C* out, uint64_t cap) {
+    if (!file || !variable || !out || !cap) return crt_fail(kInvalid);
+    const Narrow f(file), n(variable);
+    const char* v = value_of(n.s);
+    char path[2 * kPathMax];
+    *out = 0;
+    if (!f.s) return crt_fail(kInvalid);
+    for (const char* s = ""; s;) {
+        const char* const end = strchr(s, ';');
+        const size_t k = end ? static_cast<size_t>(end - s) : strlen(s);
+        const bool slash = k && s[k - 1] != '\\' && s[k - 1] != '/';
+        if (k + 1 + strlen(f.s) < sizeof path) {
+            wchar_t w[2 * kPathMax];
+            char there[kVfsName];
+            memcpy(path, s, k), path[k] = '\\', strcpy(path + k + slash, f.s);
+            recode(path, strlen(path), w, sizeof w / sizeof *w);
+            if (to_local(w, there) && attributes_of(there) != kNoAttributes) return recode(path, strlen(path), out, cap) < cap ? 0 : (*out = 0, crt_fail(kOutOfRange));
+        }
+        if (!*s && v) s = v, v = nullptr;
+        else s = end ? end + 1 : nullptr;
+    }
+    return crt_fail(kNoEntry);
+}
+template <class C> void search(const C* file, const C* variable, C* out) { search_to(file, variable, out, kPathMax); }
 
-char* crt_getenv(const char* name) {
-    static char text[512];
-    const uint32_t n = name ? GetEnvironmentVariableA(name, text, sizeof text) : 0;
-    return n && n < sizeof text ? text : nullptr;
-}
+using N = char;
+using W = wchar_t;
 const Row kRows[] = {
-    VP_ROW_AS("getenv", crt_getenv),
-    VP_ROW(SetEnvironmentVariableW), VP_ROW(SetEnvironmentVariableA), VP_ROW(GetEnvironmentVariableW), VP_ROW(GetEnvironmentVariableA),
-    VP_ROW(GetLogicalDriveStringsW), VP_ROW(QueryDosDeviceW),
+    VP_ROW_AS("GetEnvironmentVariableA", get_variable<N>), VP_ROW_AS("GetEnvironmentVariableW", get_variable<W>), VP_ROW_AS("SetEnvironmentVariableA", set_variable<N>), VP_ROW_AS("SetEnvironmentVariableW", set_variable<W>),
+    VP_ROW_AS("ExpandEnvironmentStringsA", expand<N>), VP_ROW_AS("ExpandEnvironmentStringsW", expand<W>), VP_ROW_AS("GetEnvironmentStringsW", whole_block<W>), VP_ROW_AS("GetEnvironmentStringsA", whole_block<N>), VP_ROW_AS("GetEnvironmentStrings", whole_block<N>),
+    VP_ROW_AS("FreeEnvironmentStringsW", free_block), VP_ROW_AS("FreeEnvironmentStringsA", free_block),
+    VP_ROW_AS("__p__environ", narrow_list), VP_ROW_AS("__p__wenviron", wide_list), VP_ROW_AS("_get_initial_narrow_environment", narrow_start), VP_ROW_AS("_get_initial_wide_environment", wide_start),
+    VP_ROW_AS("getenv", c_getenv), VP_ROW_AS("_wgetenv", c_wgetenv), VP_ROW_AS("getenv_s", variable_to<N>), VP_ROW_AS("_wgetenv_s", variable_to<W>), VP_ROW_AS("_dupenv_s", variable_copy<N>), VP_ROW_AS("_wdupenv_s", variable_copy<W>),
+    VP_ROW_AS("_putenv", put_line<N>), VP_ROW_AS("_wputenv", put_line<W>), VP_ROW_AS("_putenv_s", put_pair<N>), VP_ROW_AS("_wputenv_s", put_pair<W>),
+    {"_environ", &g_list}, {"_wenviron", &g_wide_list}, {"__initenv", &g_list}, {"__winitenv", &g_wide_list},
+    VP_ROW_AS("_searchenv", search<N>), VP_ROW_AS("_wsearchenv", search<W>), VP_ROW_AS("_searchenv_s", search_to<N>), VP_ROW_AS("_wsearchenv_s", search_to<W>),
 };
 const Table kTable = table_of(kRows);
 
 }
 
-const Table* env_table() { return &kTable; }
+const Table* env_table() { return list(), &kTable; }
 
 }
 }

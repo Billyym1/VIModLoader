@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo/logo.png" width="360" alt="VIModLoader"></p>
 
 <p align="center">Ejecuta en PS5 los mods de PC de GTA VI, <b>tal como son</b>.<br>
-<a href="release/VImodloader-beta-0.36.1.elf">Descargar la beta 0.36.1 (experimental)</a> · <a href="../../releases/tag/beta-0.36">Beta 0.36</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
+<a href="release/VImodloader-beta-0.36.2.elf">Descargar la beta 0.36.2</a> · <a href="#botones">Botones</a> · <a href="../../issues/new?template=log.yml">Envía tu registro</a> · <a href="#tu-opinión-importa">Danos tu opinión</a> · <a href="https://ko-fi.com/flashierpeak">Ko-fi</a> · <a href="README.md">English</a></p>
 
 **El objetivo del proyecto es ejecutar en PS5 todos los mods de PC de GTA VI**, con los `.asi` y `.dll` originales, sin reescribirlos ni recompilarlos. Aún no llega a eso: es una beta y no todos funcionan. Los que admite hoy están [más abajo](#mods-admitidos).
 
@@ -11,15 +11,41 @@
 > - La consola puede apagarse (kernel panic).
 > - Solo para un jugador. No te conectes en línea con mods.
 
-## Novedades de la beta 0.36.1 (experimental)
+## Novedades de la beta 0.36.2
 
-> [!IMPORTANT]
-> **Esta versión es experimental y hay que probarla.** Solo la hemos usado un rato y en una consola. Si prefieres algo más asentado, quédate en la [beta 0.36](../../releases/tag/beta-0.36).
->
-> **Necesitamos tu opinión**, también si todo va bien: [envía tu registro](../../issues/new?template=log.yml) y dinos tu firmware, la versión del juego y tus mods. Lo que más nos interesa saber:
-> - ¿Funciona junto con Leonida Menu?
-> - Al recargar un mod, ¿vuelve o se cierra el juego?
-> - ¿Arranca otra vez ps5-fg-ng?
+**Elige tus botones.** Abre Pausa → VIModLoader, pulsa Triángulo sobre un mod y cambia la tecla o el botón que usa para cada cosa, o los botones que lo abren. Solo cambia en ese mod. [Cómo se hace](#cambiar-los-botones).
+
+**Más cosas de Homestead.** La nevera, las lámparas, las puertas sueltas y los muebles que traen su propio modelo. Las camas, los armarios y los espejos aún no funcionan.
+
+**Copia la carpeta de un mod tal como sale del zip de PC.** Ya no hay que sacar los archivos de las carpetas de dentro. Si hay dos versiones de un mod, no se carga ninguna y un aviso te lo dice.
+
+**Un mod ya no deja fuera a los demás.**
+- Si tus mods no caben en la memoria, se cargan todos los que se pueda, y un aviso dice cuáles se quedan fuera.
+- Si un mod cierra el juego, la próxima vez solo ese estará apagado.
+- Caben 32 mods `.asi` y `.dll`. Antes, 16.
+
+**Los mods pueden hacer más cosas:**
+- traducir el juego con un paquete de idioma `.vilang`
+- leer la ruta del minimapa, y enseñar sus ajustes de VISE en nuestra página del menú de pausa
+- añadir objetos a cualquier tienda, también desde guiones de VISE
+- cambiar las emisoras de radio, las imágenes de los menús del juego y los valores de armas, coches y clima
+- leer los contactos y mensajes del móvil, hacer capturas, y cambiar la ropa y la forma del cuerpo
+- saber dónde da cada bala, para las heridas
+- leer el mando de una segunda persona con la sesión iniciada
+
+También es nuevo:
+- **Settings**, en la página del cargador: apaga nuestro logo del menú de pausa y los avisos de que todo ha ido bien.
+- Los sonidos de los mods se callan con el juego en pausa.
+- Las imágenes de los guiones de VISE se ven también al conducir, y su texto queda encima.
+- El aviso de que el juego se había cerrado antes de tiempo salía sin que fuera verdad.
+- El cargador ya no escribe en la memoria del juego mientras se está cerrando.
+- Más de mil funciones de Windows que los mods pueden pedir.
+
+Probada en el firmware 13.42 con la versión 01.003.001 del juego. Aún sin probar en el 14.42. **Mucho de lo que ahora pueden hacer los mods solo lo hemos comprobado en un ordenador**, porque hacen falta mods que no tenemos: si el tuyo lo usa, [envíanos tu registro](../../issues/new?template=log.yml), también si funciona.
+
+**Gracias** a quienes han hecho las pull requests que forman parte de esta versión: [rigid94](https://github.com/rigid94) (Homestead, GTAmari), [EmmaTheEmu](https://github.com/EmmaTheEmu) (personas, forma del cuerpo, balas), [Billyym1](https://github.com/Billyym1) (sonidos, dibujo, cierre del juego), [DANOdre](https://github.com/DANOdre) (idiomas), [Arkenchoq](https://github.com/Arkenchoq) (archivos), [ShadowRealmLabs](https://github.com/ShadowRealmLabs) (botones, más mods a la vez, LLVM 19, textos) y [jamesst20](https://github.com/jamesst20) (minimapa, ajustes de VISE). A [swagboy1612598-ux](https://github.com/swagboy1612598-ux) por el segundo mando y a todos los que han enviado un registro.
+
+### De la beta 0.36.1
 
 **Funciona junto con Leonida Menu.** Antes, tus mods podían no cargar si Leonida ya estaba en marcha. Apaga su propio cargador de mods de PC (Plugin Loader Menu → PC mods), envía primero Leonida y después VIModLoader: así lo hemos probado, con Leonida v0.8.
 
@@ -67,7 +93,7 @@ De la beta 0.35: funciona con Homestead 0.5.3, mods en Lua hechos para ViceHook,
 | Versión del juego | Firmware | Estado |
 |---|---|---|
 | 01.003.001 | 14.42 | nuestra consola principal, probada con la beta 0.36 |
-| 01.003.001 | 13.42 | nuestra segunda consola, probada con la beta 0.36.1 |
+| 01.003.001 | 13.42 | nuestra segunda consola, probada con la beta 0.36.2 |
 | 01.003.001 | 14.40 | un usuario ha abierto Kerosene |
 | 01.002.001 | 14.42 | un usuario confirma que la beta 0.34 funciona |
 | 01.002.001 | 13.42 | probada con la beta 0.36 |
@@ -78,9 +104,9 @@ Con otra versión, el juego se abre sin mods. Otros firmwares no se han probado.
 
 1. **Cierra el juego**, y reinicia la consola si hay otra versión del cargador en marcha.
 2. **Copia los mods** a `/data/GTAVI-MODS`, o a una carpeta `GTAVI-MODS` en la raíz de un USB. Copia el mod en sí, no el zip ni la descarga entera: mira [qué archivos copiar](#qué-archivos-copiar).
-3. **Envía [`VImodloader-beta-0.36.1.elf`](release/VImodloader-beta-0.36.1.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
+3. **Envía [`VImodloader-beta-0.36.2.elf`](release/VImodloader-beta-0.36.2.elf)** al puerto 9021, con tu programa de enviar payloads o desde un ordenador:
    ```sh
-   nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.36.1.elf
+   nc -w 5 IP_DE_TU_PS5 9021 < VImodloader-beta-0.36.2.elf
    ```
 4. **Espera al aviso** «Mods ready. You can open the game now.» si usas modelos de vehículos. Se preparan una sola vez: 534 modelos tardan unos 70 segundos.
 5. **Abre el juego.** Un aviso dice qué mods han entrado. Para abrir cada uno, mira los [botones](#botones).
@@ -248,7 +274,7 @@ Probados en una consola real con los archivos originales. **No se incluye ningú
 | Mod | Qué funciona | Qué falta |
 |---|---|---|
 | **Kerosene** | menú, vehículos, personas, armas, spooner | no se ha repasado cada opción |
-| **Homestead** | comprar y amueblar casas, viajar, garaje, taller | dormir y gimnasio, apagados: las camas de tus casas aún no funcionan; sin carteles «For Sale», app del móvil ni sonido propio |
+| **Homestead** | comprar y amueblar casas, viajar, garaje, taller | las camas, los armarios y los espejos de tus casas aún no funcionan; sin carteles «For Sale», app del móvil ni sonido propio |
 | **Fight Club VI** | noches completas, con público y peleas | bajan los fotogramas; sin premios en dinero |
 | **SuperGTA** (necesita VISE) | vuelo, láser y golpes | |
 | **VI Emotes** (necesita VISE) | bailes, solo y en grupo | |
@@ -333,6 +359,14 @@ Si un mod pide una tecla que el mando no tiene, **mantén apretado el panel tác
 | F5 | △ | F10 | R1 | H | Options |
 
 Las demás teclas cogen solas un botón libre, y un aviso dice cuál, por ejemplo «K = Touch+R3». Los atajos con Ctrl, Alt o Mayús aún no funcionan, salvo deshacer y rehacer en los menús con puntero: L2 + L1 y L2 + R1.
+
+<a name="cambiar-los-botones"></a>**Cambiar las teclas.** En VIModLoader, antes de abrir el juego: **All keys** cambia la tabla de arriba para todos los mods, y **Keys**, al lado de un mod, las cambia solo para ese. Dentro del juego está en la misma página de los mods: **R1** para todos, **△** para el que tengas elegido. Si el botón ya lo usaba otra tecla, se intercambian. Las teclas de teclado y los botones del mando que lee el mod se cambian por separado, y el juego no cambia. Las ayudas que escribe el propio mod pueden seguir enseñando el botón de siempre.
+
+**Cambiar los botones que abren un mod.** Dentro del juego, **△** sobre el mod: la primera fila es **Buttons that open it**. Pulsa **✕**, aprieta a la vez los botones con los que lo abres ahora (por ejemplo **R1 + izquierda**, o el **panel + Options**) y suelta; luego, los nuevos. Tienen que ser dos o más. **□** lo deja como siempre. El juego también ve los botones nuevos: elige unos que no use.
+
+**Ajustes del cargador.** En VIModLoader, antes de abrir el juego, **Settings** apaga nuestro logo del menú de pausa y los avisos de que todo ha ido bien. Los de error salen siempre. Sin probar aún en una consola.
+
+**Los ajustes de un mod.** Algunos mods de VISE ponen sus ajustes en el menú de VISE. En la misma página, dentro del juego, pulsa **derecha** sobre el mod para abrirlos. Sin probar aún en una consola.
 
 ## Tu opinión importa
 

@@ -145,7 +145,10 @@ static int borrow_run(int pid, uint64_t code) {
 static int borrow_begin(int pid, enum BorrowBy by, struct Borrow* b) {
     struct BorrowCode code, back;
     *b = (struct Borrow){.by = by, .slot = by == BORROW_SLEEP ? g_game->slot_sleep : g_only_data ? g_game->slot_pad : 0};
-    if (b->slot && (mem_read(pid, b->slot, &b->was, sizeof b->was) || b->was < g_game->image_end || b->was >> 47)) return -1;
+    if (b->slot && (mem_read(pid, b->slot, &b->was, sizeof b->was) || b->was < g_game->image_end || b->was >> 47)) {
+        printf("la casilla %d del juego no tiene lo que se espera: 0x%llx\n", by, (unsigned long long)b->was);
+        return -1;
+    }
     if (!b->slot && entry_read(pid, g_game->draw_reset, g_game->draw_prologue, &b->draw)) return -1;
     if (borrow_find(pid, b)) return -1;
     const uint64_t whole = b->slot ? b->was : b->draw.next;
@@ -161,18 +164,26 @@ static int borrow_begin(int pid, enum BorrowBy by, struct Borrow* b) {
     return 0;
 }
 
+static int borrow_lost(const char* why, uint64_t state, int waited) {
+    printf("encargo: %s en %d ms (estado %llu)\n", why, waited, (unsigned long long)state);
+    return -1;
+}
+
 static int borrow_call(const struct Borrow* b, uint64_t fn, const uint64_t args[6], uint64_t* ret) {
     struct Errand e = {.fn = fn};
     const uint64_t wanted = ERRAND_WANTED;
     memcpy(e.args, args, sizeof e.args);
-    if (mem_write(b->pid, b->errand, &e, sizeof e) || mem_write(b->pid, b->errand, &wanted, sizeof wanted)) return -1;
-    int running = 0, asleep = 0;
+    if (mem_write(b->pid, b->errand, &e, sizeof e) || mem_write(b->pid, b->errand, &wanted, sizeof wanted)) return borrow_lost("no puedo escribir en el juego", e.state, 0);
+    e.state = wanted;
+    int waited = 0, running = 0, asleep = 0;
     do {
         usleep(BORROW_POLL_MS * 1000);
-        if (mem_read(b->pid, b->errand, &e, sizeof e)) return -1;
+        waited += BORROW_POLL_MS;
+        const uint64_t before = e.state;
+        if (mem_read(b->pid, b->errand, &e, sizeof e)) return borrow_lost("el juego ya no se deja leer, se habra cerrado,", before, waited);
         running = e.state == ERRAND_RUNNING ? running + BORROW_POLL_MS : 0;
         asleep += e.state == ERRAND_WANTED ? BORROW_POLL_MS : 0;
-        if (b->slot && asleep > BORROW_SLEEP_MS) return -1;
+        if (b->slot && asleep > BORROW_SLEEP_MS) return borrow_lost("nadie ha pasado por la casilla del juego", e.state, waited);
         if (running > BORROW_LIMIT_MS) { printf("la llamada no vuelve\n"); return -1; }
     } while (e.state != ERRAND_DONE);
     *ret = e.ret;
